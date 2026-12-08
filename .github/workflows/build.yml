@@ -19,7 +19,13 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
+      # El runner ya trae el SDK de Android; solo hay que aceptar las licencias.
+      # (android-actions/setup-android@v3 fallaba aquí: sdkmanager salía con código 1.)
+      - name: Aceptar licencias del SDK de Android
+        run: |
+          SDKMGR=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          if [ -n "$SDKMGR" ]; then yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true; fi
+          echo "SDK en $ANDROID_HOME"; ls "$ANDROID_HOME/platforms" 2>/dev/null
 
       - uses: gradle/actions/setup-gradle@v4
         with:
