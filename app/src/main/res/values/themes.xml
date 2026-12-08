@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.Aurora" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/jf_bg</item>
+        <item name="android:statusBarColor">@color/jf_bg</item>
+        <item name="android:navigationBarColor">@color/jf_bg</item>
+        <item name="android:colorAccent">@color/jf_blue</item>
+    </style>
+    <style name="Theme.Aurora.Player" parent="Theme.Aurora">
+        <item name="android:windowBackground">@color/black</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>

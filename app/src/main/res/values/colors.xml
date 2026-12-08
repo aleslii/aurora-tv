@@ -1,0 +1,8 @@
+<resources>
+    <!-- Colores de Jellyfin -->
+    <color name="jf_purple">#FFAA5CC3</color>
+    <color name="jf_blue">#FF00A4DC</color>
+    <color name="jf_bg">#FF101010</color>
+    <color name="jf_surface">#FF202020</color>
+    <color name="black">#FF000000</color>
+</resources>

@@ -1,0 +1,238 @@
+package com.aurora.tv
+
+import android.os.Build
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+class ApiException(val code: Int, message: String) : IOException(message)
+
+/**
+ * Cliente mínimo de la API de Jellyfin.
+ * IMPORTANTE: nunca pide transcodificar. Solo reproducción directa (static=true).
+ */
+class JellyfinApi(private val prefs: Prefs) {
+
+    private val server get() = prefs.server
+    private val token get() = prefs.token
+    private val userId get() = prefs.userId
+
+    private fun authHeader(): String {
+        val dev = (Build.MANUFACTURER + " " + Build.MODEL).replace("\"", "")
+        val base = "MediaBrowser Client=\"Aurora TV\", Device=\"$dev\", DeviceId=\"${prefs.deviceId}\", Version=\"${BuildConfig.VERSION_NAME}\""
+        return if (token.isNotBlank()) "$base, Token=\"$token\"" else base
+    }
+
+    private suspend fun call(method: String, path: String, body: String? = null): String = withContext(Dispatchers.IO) {
+        val conn = URL(server + path).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = method
+            conn.connectTimeout = 10000
+            conn.readTimeout = 20000
+            conn.setRequestProperty("Authorization", authHeader())
+            conn.setRequestProperty("X-Emby-Authorization", authHeader())
+            conn.setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(body.toByteArray()) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) throw ApiException(code, mensajeError(code, text))
+            text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun mensajeError(code: Int, text: String) = when (code) {
+        401 -> "Usuario o contraseña incorrectos, o la sesión ha caducado."
+        403 -> "Este dispositivo no está autorizado para este usuario. Pide al administrador que lo autorice (código ${prefs.deviceCode})."
+        404 -> "No se encuentra en el servidor."
+        else -> "Error $code del servidor ${text.take(120)}"
+    }
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    // ---------------------------------------------------------------- sesión
+    /** Comprueba que la dirección es un servidor Jellyfin. Devuelve su nombre. */
+    suspend fun ping(url: String): String = withContext(Dispatchers.IO) {
+        val conn = URL(url.trimEnd('/') + "/System/Info/Public").openConnection() as HttpURLConnection
+        conn.connectTimeout = 8000
+        conn.readTimeout = 8000
+        try {
+            if (conn.responseCode != 200) throw ApiException(conn.responseCode, "No responde como servidor Jellyfin")
+            JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optString("ServerName", "Jellyfin")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun login(user: String, pass: String) {
+        val body = JSONObject().put("Username", user).put("Pw", pass).toString()
+        val j = JSONObject(call("POST", "/Users/AuthenticateByName", body))
+        prefs.token = j.getString("AccessToken")
+        prefs.userId = j.getJSONObject("User").getString("Id")
+        prefs.userName = j.getJSONObject("User").optString("Name", user)
+    }
+
+    // ---------------------------------------------------------------- biblioteca
+    private fun parseItem(o: JSONObject): Item {
+        val tags = o.optJSONObject("ImageTags")
+        val backs = o.optJSONArray("BackdropImageTags")
+        val ud = o.optJSONObject("UserData")
+        val genres = o.optJSONArray("Genres")
+        return Item(
+            id = o.getString("Id"),
+            name = o.optString("Name", ""),
+            type = o.optString("Type", ""),
+            year = if (o.has("ProductionYear")) o.optInt("ProductionYear") else null,
+            overview = o.optString("Overview", ""),
+            imageTag = tags?.optString("Primary", null),
+            backdropTag = if (backs != null && backs.length() > 0) backs.optString(0) else null,
+            seriesName = o.optString("SeriesName", "").ifBlank { null },
+            indexNumber = if (o.has("IndexNumber")) o.optInt("IndexNumber") else null,
+            parentIndexNumber = if (o.has("ParentIndexNumber")) o.optInt("ParentIndexNumber") else null,
+            runTimeTicks = if (o.has("RunTimeTicks")) o.optLong("RunTimeTicks") else null,
+            officialRating = o.optString("OfficialRating", "").ifBlank { null },
+            communityRating = if (o.has("CommunityRating")) o.optDouble("CommunityRating") else null,
+            channelNumber = o.optString("ChannelNumber", "").ifBlank { null },
+            container = o.optString("Container", "").ifBlank { null },
+            genres = if (genres != null) (0 until genres.length()).map { genres.optString(it) } else emptyList(),
+            resumeTicks = ud?.optLong("PlaybackPositionTicks", 0L) ?: 0L,
+            played = ud?.optBoolean("Played", false) ?: false
+        )
+    }
+
+    private fun parseItems(text: String): List<Item> {
+        val arr: JSONArray = JSONObject(text).optJSONArray("Items") ?: JSONArray()
+        return (0 until arr.length()).map { parseItem(arr.getJSONObject(it)) }
+    }
+
+    private val fields = "Overview,Genres,ProductionYear,OfficialRating,CommunityRating,RunTimeTicks,Container"
+
+    suspend fun items(types: String, sort: String = "SortName", order: String = "Ascending", limit: Int = 300, search: String? = null): List<Item> {
+        var q = "/Users/$userId/Items?Recursive=true&IncludeItemTypes=$types&SortBy=$sort&SortOrder=$order&Limit=$limit&Fields=$fields&ImageTypeLimit=1&EnableTotalRecordCount=false"
+        if (!search.isNullOrBlank()) q += "&SearchTerm=" + enc(search)
+        return parseItems(call("GET", q))
+    }
+
+    suspend fun latest(types: String): List<Item> = items(types, "DateCreated", "Descending", 30)
+
+    suspend fun resume(): List<Item> =
+        parseItems(call("GET", "/Users/$userId/Items/Resume?Limit=20&MediaTypes=Video&Fields=$fields"))
+
+    suspend fun seasons(seriesId: String): List<Item> =
+        parseItems(call("GET", "/Shows/$seriesId/Seasons?userId=$userId&Fields=$fields"))
+
+    suspend fun episodes(seriesId: String, seasonId: String): List<Item> =
+        parseItems(call("GET", "/Shows/$seriesId/Episodes?userId=$userId&seasonId=$seasonId&Fields=$fields"))
+
+    suspend fun liveChannels(): List<Item> =
+        parseItems(call("GET", "/LiveTv/Channels?userId=$userId&EnableImages=true&SortBy=SortName&Limit=1000"))
+
+    suspend fun search(text: String): List<Item> = items("Movie,Series,Episode,Book,TvChannel", search = text, limit = 100)
+
+    fun imageUrl(id: String, tag: String?, type: String = "Primary", height: Int = 450): String? =
+        if (tag == null) null else "$server/Items/$id/Images/$type?tag=$tag&maxHeight=$height&quality=90"
+
+    fun backdropUrl(item: Item): String? = imageUrl(item.id, item.backdropTag, "Backdrop", 1080)
+
+    /** Descarga directa del fichero (libros). */
+    fun downloadUrl(id: String): String = "$server/Items/$id/Download?api_key=$token"
+
+    // ---------------------------------------------------------------- reproducción (solo directa)
+    /**
+     * Pide al servidor la información de la fuente con un perfil que SOLO admite reproducción directa:
+     * sin perfiles de transcodificación y con la transcodificación y la copia de flujos desactivadas.
+     */
+    suspend fun playbackInfo(itemId: String): MediaSource {
+        val profile = JSONObject()
+            .put("Name", "Aurora TV - solo directo")
+            .put("MaxStreamingBitrate", 1_000_000_000)
+            .put("MaxStaticBitrate", 1_000_000_000)
+            .put("DirectPlayProfiles", JSONArray().put(JSONObject().put("Type", "Video")).put(JSONObject().put("Type", "Audio")))
+            .put("TranscodingProfiles", JSONArray())
+            .put("SubtitleProfiles", JSONArray()
+                .put(JSONObject().put("Format", "srt").put("Method", "External"))
+                .put(JSONObject().put("Format", "ass").put("Method", "Embed"))
+                .put(JSONObject().put("Format", "pgssub").put("Method", "Embed"))
+                .put(JSONObject().put("Format", "subrip").put("Method", "Embed")))
+        val body = JSONObject()
+            .put("UserId", userId)
+            .put("DeviceProfile", profile)
+            .put("EnableDirectPlay", true)
+            .put("EnableDirectStream", false)
+            .put("EnableTranscoding", false)
+            .put("AllowVideoStreamCopy", false)
+            .put("AllowAudioStreamCopy", false)
+            .put("AutoOpenLiveStream", true)
+            .put("MaxStreamingBitrate", 1_000_000_000)
+        val j = JSONObject(call("POST", "/Items/$itemId/PlaybackInfo?userId=$userId", body.toString()))
+        val sources = j.optJSONArray("MediaSources") ?: throw ApiException(0, "El servidor no ha devuelto ninguna fuente")
+        if (sources.length() == 0) throw ApiException(0, "El servidor no ha devuelto ninguna fuente")
+        val s = sources.getJSONObject(0)
+        val streams = s.optJSONArray("MediaStreams") ?: JSONArray()
+        var video: JSONObject? = null
+        var audio: JSONObject? = null
+        val defAudio = if (s.has("DefaultAudioStreamIndex")) s.optInt("DefaultAudioStreamIndex") else -1
+        for (i in 0 until streams.length()) {
+            val st = streams.getJSONObject(i)
+            when (st.optString("Type")) {
+                "Video" -> if (video == null) video = st
+                "Audio" -> if (audio == null || st.optInt("Index") == defAudio) audio = st
+            }
+        }
+        return MediaSource(
+            id = s.optString("Id", itemId),
+            container = s.optString("Container", "").ifBlank { null },
+            path = s.optString("Path", "").ifBlank { null },
+            protocol = s.optString("Protocol", "").ifBlank { null },
+            supportsDirectPlay = s.optBoolean("SupportsDirectPlay", false),
+            liveStreamId = s.optString("LiveStreamId", "").ifBlank { null },
+            bitrate = if (s.has("Bitrate")) s.optLong("Bitrate") else null,
+            videoCodec = video?.optString("Codec", "")?.ifBlank { null },
+            width = video?.let { if (it.has("Width")) it.optInt("Width") else null },
+            height = video?.let { if (it.has("Height")) it.optInt("Height") else null },
+            frameRate = video?.let { v -> if (v.has("RealFrameRate")) v.optDouble("RealFrameRate") else if (v.has("AverageFrameRate")) v.optDouble("AverageFrameRate") else null },
+            videoRangeType = video?.optString("VideoRangeType", "")?.ifBlank { null },
+            bitDepth = video?.let { if (it.has("BitDepth")) it.optInt("BitDepth") else null },
+            audioCodec = audio?.optString("Codec", "")?.ifBlank { null },
+            audioChannels = audio?.let { if (it.has("Channels")) it.optInt("Channels") else null },
+            audioProfile = audio?.optString("Profile", "")?.ifBlank { null }
+        )
+    }
+
+    /** URL de reproducción directa del fichero original (static=true: el servidor no toca el vídeo). */
+    fun directStreamUrl(itemId: String, ms: MediaSource): String {
+        var u = "$server/Videos/$itemId/stream?static=true&mediaSourceId=${enc(ms.id)}&deviceId=${enc(prefs.deviceId)}&api_key=$token"
+        if (ms.liveStreamId != null) u += "&liveStreamId=" + enc(ms.liveStreamId)
+        return u
+    }
+
+    // ---------------------------------------------------------------- informe de reproducción (para «seguir viendo»)
+    suspend fun reportStart(itemId: String, ms: MediaSource) = runCatching {
+        call("POST", "/Sessions/Playing", JSONObject().put("ItemId", itemId).put("MediaSourceId", ms.id).put("PlayMethod", "DirectPlay").put("CanSeek", true).toString())
+    }
+
+    suspend fun reportProgress(itemId: String, ms: MediaSource, positionMs: Long, paused: Boolean) = runCatching {
+        call("POST", "/Sessions/Playing/Progress", JSONObject().put("ItemId", itemId).put("MediaSourceId", ms.id).put("PlayMethod", "DirectPlay").put("PositionTicks", positionMs * 10_000).put("IsPaused", paused).toString())
+    }
+
+    suspend fun reportStop(itemId: String, ms: MediaSource, positionMs: Long) = runCatching {
+        val b = JSONObject().put("ItemId", itemId).put("MediaSourceId", ms.id).put("PositionTicks", positionMs * 10_000)
+        if (ms.liveStreamId != null) b.put("LiveStreamId", ms.liveStreamId)
+        call("POST", "/Sessions/Playing/Stopped", b.toString())
+    }
+
+    // ---------------------------------------------------------------- plugin (más adelante)
+    /** Configuración que dará el plugin de Aurora en el servidor (si está instalado). */
+    suspend fun pluginConfig(): JSONObject? = runCatching { JSONObject(call("GET", "/AuroraTv/Config")) }.getOrNull()
+}
