@@ -278,12 +278,18 @@ class PlayerActivity : ComponentActivity() {
         setOnClickListener { onClick() }
     }
 
-    /** Pone a reproducir una de las formas del canal. */
+    /**
+     * Pone a reproducir una de las formas del canal. Antes se vacía el buffer de lo anterior
+     * (`stop` + `clearMediaItems`): la memoria se devuelve al sistema en el momento y no se
+     * va acumulando al zapear ni al cambiar de formato.
+     */
     private fun poner(url: String) {
         val p = player ?: return
         hayImagen = false
         yaMirePistas = false
         intentoDesde = SystemClock.elapsedRealtime()
+        p.stop()
+        p.clearMediaItems()
         p.setMediaItem(Motor.item(url, live))
         p.prepare()
     }
@@ -384,7 +390,9 @@ class PlayerActivity : ComponentActivity() {
         val espera = min(1000L shl min(reconexiones - 1, 2), 4000L)
         aviso.text = "Reconectando · $motivo · ${Stream.formato(url)}"
         aviso.visibility = View.VISIBLE
+        // Se suelta ya lo que hubiera guardado: así la reconexión no arrastra memoria
         p.stop()
+        p.clearMediaItems()
         lifecycleScope.launch {
             delay(espera)
             poner(url)
@@ -445,7 +453,6 @@ class PlayerActivity : ComponentActivity() {
         Formatos.recuerda(itemId, siguiente)
         aviso.text = "${Stream.formato(siguiente)} · $motivo"
         aviso.visibility = View.VISIBLE
-        player?.stop()
         poner(siguiente)
         player?.playWhenReady = true
         return true
@@ -576,7 +583,7 @@ class PlayerActivity : ComponentActivity() {
             appendLine("  ${Motor.loQueDeclara(currentSource)}")
             appendLine()
             appendLine("RED Y BUFFER")
-            appendLine("  Buffer:       ${Motor.segundos(p.totalBufferedDuration)} (tope ${Motor.BUFFER_DIRECTO_S} s)")
+            appendLine("  Buffer:       ${Motor.segundos(p.totalBufferedDuration)} de ${Motor.BUFFER_DIRECTO_S} s (se vacía solo)")
             appendLine("  Velocidad:    ${Motor.bitrate(bandwidth?.bitrateEstimate ?: 0L)}")
             append("  Estado:       ")
             append(

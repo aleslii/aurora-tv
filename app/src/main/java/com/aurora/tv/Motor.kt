@@ -41,16 +41,22 @@ import kotlin.math.min
 @UnstableApi
 object Motor {
 
-    /** Tope de memoria del buffer. 64 MB es lo que usan los reproductores de IPTV serios. */
-    private const val TOPE_BYTES = 64 * 1024 * 1024
+    /** Tope de memoria del buffer (48 MB): por encima de eso no crece. */
+    private const val TOPE_BYTES = 48 * 1024 * 1024
 
     /** Segundos de emisión que se guardan por delante en directo. */
-    const val BUFFER_DIRECTO_S = 60
+    const val BUFFER_DIRECTO_S = 45
 
+    /**
+     * El buffer se va borrando solo: `DefaultAllocator(true, …)` devuelve la memoria al sistema
+     * en cuanto se suelta, y en directo NO se guarda nada de lo ya visto (buffer de atrás a 0),
+     * así que lo reproducido se libera al momento y la memoria se queda plana. Al cambiar de
+     * canal o de formato se vacía entero (ver `poner` en PlayerActivity).
+     */
     fun loadControl(live: Boolean): LoadControl = DefaultLoadControl.Builder()
-        .setAllocator(DefaultAllocator(true, 64 * 1024))
+        .setAllocator(DefaultAllocator(/* trimOnReset = */ true, 64 * 1024))
         .setBufferDurationsMs(
-            /* minBufferMs = */ if (live) 20_000 else 15_000,
+            /* minBufferMs = */ if (live) 15_000 else 15_000,
             /* maxBufferMs = */ if (live) BUFFER_DIRECTO_S * 1000 else 120_000,
             /* bufferForPlaybackMs = */ if (live) 1_200 else 2_500,
             /* bufferForPlaybackAfterRebufferMs = */ if (live) 3_000 else 5_000
@@ -58,8 +64,8 @@ object Motor {
         .setTargetBufferBytes(TOPE_BYTES)
         // Clave contra los tirones: el tiempo manda sobre el tope de bytes
         .setPrioritizeTimeOverSizeThresholds(true)
-        // Un poco de emisión hacia atrás: se puede pausar y retroceder unos segundos
-        .setBackBuffer(if (live) 20_000 else 0, true)
+        // En directo no se guarda nada de lo ya visto: se borra al instante
+        .setBackBuffer(0, false)
         .build()
 
     fun http() = DefaultHttpDataSource.Factory()
