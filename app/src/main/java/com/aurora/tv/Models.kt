@@ -43,7 +43,9 @@ data class Item(
     val seriesId: String? = null,
     val seriesImageTag: String? = null,
     /** Episodios sin ver de una serie (el globito azul de Jellyfin y Moonfin). */
-    val sinVer: Int? = null
+    val sinVer: Int? = null,
+    /** Su entrada dentro de una lista de reproducción: es lo que hay que mandar para quitarlo. */
+    val entradaEnLista: String? = null
 ) : Parcelable {
     /** Se navega dentro (carpeta, biblioteca, colección) en vez de abrir la ficha. */
     val isBrowsable: Boolean

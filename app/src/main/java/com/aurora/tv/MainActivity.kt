@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -191,6 +192,7 @@ enum class Dest(val label: String, val icon: ImageVector) {
     SERIES("Series", Icons.Rounded.Tv),
     LIBROS("Libros", Icons.Rounded.Book),
     BUSCAR("Buscar", Icons.Rounded.Search),
+    LISTAS("Mis listas", Icons.Rounded.PlaylistPlay),
     AJUSTES("Ajustes", Icons.Rounded.Settings)
 }
 
@@ -285,6 +287,7 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
                 Dest.SERIES -> LibraryTab(api, "tvshows", "Series", "No hay series", open)
                 Dest.LIBROS -> LibraryTab(api, "books", "Book", "No hay libros", open)
                 Dest.BUSCAR -> SearchTab(api, open)
+                Dest.LISTAS -> ListasTab(api, open)
                 Dest.AJUSTES -> SettingsTab(prefs, api, vpn, onCheckUpdates, onLogout)
             }
         }
@@ -296,7 +299,12 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
             // Mismo esquema en móvil, móvil desplegable, tableta y tele: barra de arriba con la
             // marca y la VPN, y menú abajo. Sin barras laterales negras comiendo pantalla.
             Column(Modifier.fillMaxSize()) {
-                if (stack.isEmpty()) TopBar(vpn, onSearch = { go(Dest.BUSCAR) }, onSettings = { go(Dest.AJUSTES) })
+                if (stack.isEmpty()) TopBar(
+                    vpn,
+                    onSearch = { go(Dest.BUSCAR) },
+                    onListas = { go(Dest.LISTAS) },
+                    onSettings = { go(Dest.AJUSTES) }
+                )
                 Box(Modifier.weight(1f).fillMaxWidth()) { content() }
                 BottomBar(dest.takeIf { it in PRINCIPALES }, principales(hayCanales), onSelect = go)
             }
@@ -340,7 +348,7 @@ private fun VpnBadge(vpn: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TopBar(vpn: Boolean, onSearch: () -> Unit, onSettings: () -> Unit) {
+private fun TopBar(vpn: Boolean, onSearch: () -> Unit, onListas: () -> Unit, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         LogoMark(30.dp)
         Spacer(Modifier.width(10.dp))
@@ -349,6 +357,8 @@ private fun TopBar(vpn: Boolean, onSearch: () -> Unit, onSettings: () -> Unit) {
         VpnBadge(vpn, onSettings)
         Spacer(Modifier.width(6.dp))
         RoundIconButton(Icons.Rounded.Search, "Buscar", onSearch)
+        Spacer(Modifier.width(4.dp))
+        RoundIconButton(Icons.Rounded.PlaylistPlay, "Mis listas", onListas)
         Spacer(Modifier.width(4.dp))
         RoundIconButton(Icons.Rounded.Settings, "Ajustes", onSettings)
     }

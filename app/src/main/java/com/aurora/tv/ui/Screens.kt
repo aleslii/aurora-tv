@@ -943,7 +943,10 @@ private fun LibraryChooser(views: List<Item>, selectedId: String?, onPick: (Item
 private fun TvCategories(api: JellyfinApi, lib: Item, onOpen: (Item) -> Unit) {
     var cats by remember { mutableStateOf<List<Item>?>(null) }
     var sueltos by remember { mutableStateOf<List<Item>>(emptyList()) }
-    var catId by rememberSaveable { mutableStateOf<String?>(null) }
+    // La categoría se guarda en Memoria: al abrir un canal esta pantalla se deshace entera y
+    // con `rememberSaveable` se perdía, así que al volver salías a las categorías en vez de
+    // quedarte dentro para elegir otro canal.
+    var catId by remember(lib.id) { mutableStateOf(Memoria.categoriaTv[lib.id]) }
     var channels by remember { mutableStateOf<List<Item>?>(null) }
     var error by remember { mutableStateOf("") }
     val cat = cats?.firstOrNull { it.id == catId } ?: cats?.firstOrNull()
@@ -1007,7 +1010,9 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onOpen: (Item) -> Unit) {
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(c, key = { it.id }) { k -> SelectChip(k.name, k.id == cat?.id, { catId = k.id }) }
+                items(c, key = { it.id }) { k ->
+                    SelectChip(k.name, k.id == cat?.id, { catId = k.id; Memoria.categoriaTv[lib.id] = k.id })
+                }
             }
             grid()
         }

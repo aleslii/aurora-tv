@@ -87,22 +87,19 @@ object Hls {
     }
 
     /**
-     * ¿Merece la pena seguir en HLS? Se compara la lista con lo que el panel dice que trae el
-     * canal (lo que analizó el plugin). Devuelve el motivo del cambio, o null para quedarse.
+     * ¿Merece la pena seguir en HLS? Se decide SOLO con la lista que acaba de llegar, nunca
+     * con la ficha de códecs del panel: esa ficha es del último análisis del plugin y envejece
+     * (un canal que ponía AAC puede estar emitiendo en MP2 hoy mismo). Devuelve el motivo del
+     * cambio a TS, o null para quedarse en HLS.
      */
-    fun motivoParaIrseATs(r: Revision, ms: MediaSource?): String? {
+    fun motivoParaIrseATs(r: Revision): String? {
         if (!r.vale) return r.motivo
-        val codecPanel = ms?.audioCodec?.lowercase()
-        val canalesPanel = ms?.audioChannels ?: 0
-        val soloAac = r.codecs.contains("mp4a", true) || r.codecs.isBlank()
-
-        if (r.audios <= 1 && canalesPanel > 2) return "el HLS solo lleva estéreo"
-        if (r.audios <= 1 && codecPanel != null && codecPanel !in setOf("aac", "mp3", "mp4a", "he-aac")) {
-            return "el HLS no lleva el audio ${codecPanel.uppercase()}"
-        }
-        if (soloAac && codecPanel != null && codecPanel.startsWith("eac3")) return "el HLS pierde el Dolby Digital Plus"
-        if (soloAac && codecPanel == "ac3") return "el HLS pierde el Dolby Digital"
+        // Trozos largos = mucho retardo y cortes feos al zapear
         if (r.duracionTrozo >= 10) return "los trozos del HLS son de ${r.duracionTrozo.toInt()} s"
+        // Muy pocos trozos en la lista: el HLS se queda sin margen y corta en cuanto hay un tirón
+        if (r.trozos in 1..2 && r.duracionTrozo > 0 && r.trozos * r.duracionTrozo < 8) {
+            return "el HLS apenas tiene emisión guardada"
+        }
         return null
     }
 }

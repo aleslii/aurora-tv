@@ -56,7 +56,15 @@ object Memoria {
     val scroll = HashMap<String, Int>()
     val filtros = HashMap<String, Filtro>()
 
+    /**
+     * En qué categoría de TV se estaba. Va aquí y no en la pantalla porque al abrir un canal
+     * la pantalla de TV se deshace entera, y al volver se perdía la categoría: salías a la
+     * lista de categorías en vez de quedarte donde estabas para elegir otro canal.
+     */
+    val categoriaTv = HashMap<String, String>()
+
     fun limpiar() {
+        categoriaTv.clear()
         listas.clear()
         scroll.clear()
         filtros.clear()

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -15,6 +16,11 @@ import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.ExtractorOutput
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.SeekMap
+import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import kotlin.math.min
 
@@ -83,12 +89,65 @@ object Motor {
             else min(1000L shl min(info.errorCount - 1, 2), 4000L)
     }
 
-    private fun extractores() = DefaultExtractorsFactory()
+    private fun extractoresBase() = DefaultExtractorsFactory()
         .setTsExtractorFlags(
             DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
                 DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
         )
         .setTsExtractorTimestampSearchBytes(1_500 * 188)
+
+    /**
+     * Se ha visto llegar audio MPEG de capa I o II en lo que se está reproduciendo ahora.
+     * Lo mira el selector de descodificadores para apartar el del aparato (ver abajo).
+     */
+    @Volatile
+    var hayMpegCapa2 = false
+        private set
+
+    /** Se llama al cambiar de canal o de formato: cada emisión empieza de cero. */
+    fun olvidaMp2() {
+        hayMpegCapa2 = false
+    }
+
+    // ---------------------------------------------------------------- audio MP2 (muchos canales)
+    /*
+     * MUCHOS canales de TDT y de IPTV llevan el audio en MPEG capa II (MP2). Android no trae
+     * descodificador para «audio/mpeg-L2» y el FFmpeg de Jellyfin tampoco: su compilación solo
+     * incluye «mp3». Resultado: el canal se VE pero no se OYE, ni en HLS ni en TS.
+     *
+     * Ahora bien, el descodificador mp3 de FFmpeg descodifica MP2 exactamente igual (es el
+     * mismo descodificador de audio MPEG; lo único que cambia es la capa, que va escrita en la
+     * cabecera de cada trama). Comprobado: la salida es idéntica byte a byte a la del
+     * descodificador mp2. Así que a las pistas en capa I o II se les cambia la etiqueta a
+     * «audio/mpeg» y FFmpeg las saca sin problema.
+     */
+    private class PistaQueArreglaMp2(private val real: TrackOutput) : TrackOutput by real {
+        override fun format(format: Format) {
+            val m = format.sampleMimeType
+            if (m == MimeTypes.AUDIO_MPEG_L1 || m == MimeTypes.AUDIO_MPEG_L2) {
+                hayMpegCapa2 = true
+                real.format(format.buildUpon().setSampleMimeType(MimeTypes.AUDIO_MPEG).build())
+            } else {
+                real.format(format)
+            }
+        }
+    }
+
+    private class SalidaQueArreglaMp2(private val real: ExtractorOutput) : ExtractorOutput {
+        override fun track(id: Int, type: Int): TrackOutput =
+            if (type == C.TRACK_TYPE_AUDIO) PistaQueArreglaMp2(real.track(id, type)) else real.track(id, type)
+
+        override fun endTracks() = real.endTracks()
+        override fun seekMap(seekMap: SeekMap) = real.seekMap(seekMap)
+    }
+
+    private class ExtractorQueArreglaMp2(private val real: Extractor) : Extractor by real {
+        override fun init(output: ExtractorOutput) = real.init(SalidaQueArreglaMp2(output))
+    }
+
+    private fun extractores() = ExtractorsFactory {
+        extractoresBase().createExtractors().map { ExtractorQueArreglaMp2(it) }.toTypedArray()
+    }
 
     fun fabricaDeFuentes(live: Boolean) = DefaultMediaSourceFactory(http(), extractores())
         .setLoadErrorHandlingPolicy(politicaDeFallos(live))
@@ -98,8 +157,13 @@ object Motor {
      * que lo coja FFmpeg; el paso directo (passthrough) a la barra de sonido no usa esta lista.
      */
     private val seleccionDeCodecs = MediaCodecSelector { mime, secure, tunneling ->
-        if (mime.startsWith("audio/vnd.dts")) emptyList()
-        else MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+        when {
+            mime.startsWith("audio/vnd.dts") -> emptyList()
+            // Si lo que llega es MP2 disfrazado de «audio/mpeg» (ver arriba), el
+            // descodificador MP3 del aparato lo rechaza o saca ruido: que lo coja FFmpeg.
+            mime == MimeTypes.AUDIO_MPEG && hayMpegCapa2 -> emptyList()
+            else -> MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+        }
     }
 
     /** Hardware primero y FFmpeg de reserva para lo que el aparato no sepa descodificar. */
@@ -121,34 +185,22 @@ object Motor {
         return b.build()
     }
 
-    // ---------------------------------------------------------------- decidir HLS o TS por los códecs
-    /** Audios que la lista HLS del panel sí puede llevar tal cual. */
-    private val AUDIO_EN_HLS = setOf("aac", "mp3", "mp4a", "he-aac", "aac_latm")
-
-    /**
-     * ¿La lista HLS de este canal se va a quedar corta? Se decide con lo que el panel declara
-     * (lo que ha analizado el plugin): su HLS lleva UNA pista en estéreo, así que si el canal
-     * tiene 5.1, Dolby o MP2, se pide el TS de primeras y no se pierde ni un segundo.
+    // ---------------------------------------------------------------- decidir HLS o TS
+    /*
+     * IMPORTANTE: la ficha de códecs del panel NO SIRVE para decidir. Es la foto del último
+     * análisis del plugin y envejece: un canal que ponía «H.264 / AAC» puede estar emitiendo
+     * hoy en MP2, y decidir con ese dato lleva al formato equivocado. Por eso la decisión se
+     * toma SOLO con lo que se mide en el momento:
+     *
+     *   1. la propia lista .m3u8, leída en paralelo nada más arrancar (unos 200 ms);
+     *   2. si hay imagen y si el sonido avanza de verdad, medido en el reproductor;
+     *   3. lo que funcionó la última vez en ESE canal (se recuerda y se arranca ya ahí).
+     *
+     * La ficha del panel se sigue enseñando en el panel de información, pero marcada como lo
+     * que es: un dato viejo, a título informativo.
      */
-    fun hlsSeQuedaCorto(ms: MediaSource?): Boolean {
-        val codec = ms?.audioCodec?.lowercase() ?: return false
-        if ((ms.audioChannels ?: 0) > 2) return true
-        return codec !in AUDIO_EN_HLS
-    }
 
-    /**
-     * Ya está sonando: ¿lo que llega es menos de lo que el canal tiene? Si solo llega una pista
-     * y el panel declara más canales o otro códec, el HLS está recortando y toca TS.
-     */
-    fun hlsPierdeAudio(ms: MediaSource?, pistasQueLlegan: Int, llega: Format?): Boolean {
-        if (pistasQueLlegan > 1) return false
-        if (hlsSeQuedaCorto(ms)) return true
-        val canalesQueLlegan = llega?.channelCount ?: 0
-        val canalesDeclarados = ms?.audioChannels ?: 0
-        return canalesDeclarados > 2 && canalesQueLlegan in 1..2
-    }
-
-    /** Resumen de lo que el panel declara, para el panel de información. */
+    /** Resumen de lo que el panel declara, solo para enseñarlo (no decide nada). */
     fun loQueDeclara(ms: MediaSource?): String {
         if (ms == null) return "sin datos del panel"
         val partes = listOfNotNull(

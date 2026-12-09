@@ -12,7 +12,6 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -64,6 +63,13 @@ class PlayerActivity : ComponentActivity() {
         /** Fuente activa de Jellyfin (para informar del progreso y saber qué declara el panel). */
         var currentSource: MediaSource? = null
 
+        /** Teclas de moverse: con cualquiera de ellas salen los mandos. */
+        private val DIRECCIONES = setOf(
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU
+        )
+
         fun start(ctx: Context, url: String, title: String, itemId: String?, live: Boolean, startMs: Long = 0L) {
             ctx.startActivity(Intent(ctx, PlayerActivity::class.java)
                 .putExtra(EXTRA_URL, url).putExtra(EXTRA_TITLE, title)
@@ -95,14 +101,22 @@ class PlayerActivity : ComponentActivity() {
     private var reproduciendoDesde = 0L
     private var intentoDesde = 0L
     private var hayImagen = false
-    private var yaMirePistas = false
+    private var primerFrameEn = 0L
+
+    // ---- lo que se MIDE del sonido (nada de esto sale de la ficha del panel)
+    /** Contadores del descodificador de audio: dicen si de verdad está entrando sonido. */
+    private var contadoresAudio: androidx.media3.exoplayer.DecoderCounters? = null
+    private var avisoSinSonido = false
 
     // ---- datos para el panel de información
     private var decVideo: String? = null
     private var decAudio: String? = null
     private var perdidos = 0
     private var infoAbierta: AlertDialog? = null
-    private lateinit var botones: LinearLayout
+    private lateinit var barra: LinearLayout
+    private lateinit var estado: TextView
+    private var ocultarJob: Job? = null
+    private var relacion = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -143,47 +157,66 @@ class PlayerActivity : ComponentActivity() {
 
         view = PlayerView(this).apply {
             this.player = p
-            useController = true
+            // En directo mandan los botones de AURA, que van abajo; en películas se deja además
+            // la barra de avance del reproductor para poder moverse por el vídeo.
+            useController = !live
             setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             setShowSubtitleButton(true)
             // Al reconectar se queda la última imagen en vez de ponerse negro
             setKeepContentOnPlayerReset(true)
             keepScreenOn = true
-            controllerShowTimeoutMs = 4000
+            controllerShowTimeoutMs = 5000
             contentDescription = titulo
         }
         aviso = TextView(this).apply {
             setTextColor(Color.WHITE)
-            setBackgroundColor(0xAA000000.toInt())
-            setPadding(24, 14, 24, 14)
-            textSize = 14f
-            visibility = View.GONE
-        }
-        // Mandos propios: salen y se van con los controles del reproductor, no se quedan pegados
-        botones = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            visibility = View.GONE
-            if (!live) {
-                addView(boton("− 10 s") { p.seekTo((p.currentPosition - 10_000).coerceAtLeast(0)) })
-                addView(boton("+ 30 s") { p.seekTo(p.currentPosition + 30_000) })
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(0xCC101010.toInt())
+                setStroke(dp(1), 0x33FFFFFF)
             }
-            addView(boton("Audio") { dialogoPistas() })
-            addView(boton("Información") { dialogoInfo() })
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            textSize = 13f
+            visibility = View.GONE
         }
-        setContentView(FrameLayout(this).apply {
-            addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            addView(botones, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END
-            ).apply { topMargin = 28; rightMargin = 28 })
-            addView(aviso, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START
-            ).apply { topMargin = 28; leftMargin = 28 })
-        })
+        // Arriba a la izquierda: el canal y lo que se está midiendo AHORA MISMO
+        estado = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(0xB3101010.toInt())
+            }
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            textSize = 13f
+            visibility = View.GONE
+        }
+        barra = barraDeMandos(p)
 
-        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visible ->
-            botones.visibility = if (visible == View.VISIBLE) View.VISIBLE else View.GONE
-        })
+        val raiz = FrameLayout(this)
+        raiz.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        raiz.addView(estado, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START
+        ).apply { topMargin = dp(16); leftMargin = dp(16) })
+        raiz.addView(aviso, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END
+        ).apply { topMargin = dp(16); rightMargin = dp(16) })
+        raiz.addView(barra, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ).apply { bottomMargin = if (live) dp(24) else dp(96) })
+        setContentView(raiz)
+
+        if (live) {
+            // Un toque en la imagen saca o quita los mandos
+            view.setOnClickListener { if (barra.visibility == View.VISIBLE) ocultaMandos() else muestraMandos() }
+            view.isClickable = true
+        } else {
+            // En películas los mandos de AURA acompañan a la barra del reproductor
+            view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visible ->
+                if (visible == View.VISIBLE) muestraMandos(0) else ocultaMandos()
+            })
+        }
+        muestraMandos()
 
         p.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -196,12 +229,15 @@ class PlayerActivity : ComponentActivity() {
 
             override fun onRenderedFirstFrame() {
                 hayImagen = true
+                if (primerFrameEn == 0L) primerFrameEn = SystemClock.elapsedRealtime()
                 aviso.visibility = View.GONE
+                actualizaEstado()
             }
 
-            /** En cuanto se sabe lo que trae de verdad el flujo se decide si merece la pena el TS. */
+            /** En cuanto se sabe lo que trae DE VERDAD el flujo, se mira si el sonido va a salir. */
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                if (!yaMirePistas) compruebaSiFaltaAudio()
+                actualizaEstado()
+                compruebaElSonido()
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -245,15 +281,22 @@ class PlayerActivity : ComponentActivity() {
             override fun onDroppedVideoFrames(e: AnalyticsListener.EventTime, n: Int, ms: Long) {
                 perdidos += n
             }
+
+            /** Los contadores del descodificador de audio: con ellos se MIDE si entra sonido. */
+            override fun onAudioEnabled(e: AnalyticsListener.EventTime, c: androidx.media3.exoplayer.DecoderCounters) {
+                contadoresAudio = c
+            }
+
+            override fun onAudioDisabled(e: AnalyticsListener.EventTime, c: androidx.media3.exoplayer.DecoderCounters) {
+                contadoresAudio = null
+            }
         })
 
-        // Con qué se empieza. La información de códecs del panel decide: si declara un audio que
-        // su lista HLS no puede llevar, se va directo al TS y no se pierde ni un segundo.
-        val hlsPrimero = when {
-            Formatos.preferido(itemId) == "TS" -> false
-            Formatos.preferido(itemId) == "HLS" -> true
-            else -> !Motor.hlsSeQuedaCorto(currentSource)
-        }
+        // Con qué se empieza. NO se mira la ficha de códecs del panel: envejece y lleva al
+        // formato equivocado. Solo cuenta lo que funcionó la última vez en ESTE canal; si no
+        // hay antecedente, se arranca en HLS (es lo que antes da imagen) y se mide sobre la
+        // marcha: la lista .m3u8 en paralelo, la imagen y el sonido de verdad.
+        val hlsPrimero = Formatos.preferido(itemId) != "TS"
         intentos = if (live) Stream.intentos(url, hlsPrimero = hlsPrimero) else listOf(url)
         intento = 0
         poner(intentos.first())
@@ -286,7 +329,7 @@ class PlayerActivity : ComponentActivity() {
         if (Stream.formato(url) != "HLS") return
         lifecycleScope.launch {
             val r = Hls.revisa(url)
-            val motivo = Hls.motivoParaIrseATs(r, currentSource) ?: return@launch
+            val motivo = Hls.motivoParaIrseATs(r) ?: return@launch
             // Si sigue en HLS (no ha cambiado ya por otro motivo), se salta al TS en el acto
             if (Stream.formato(intentos.getOrNull(intento) ?: "") == "HLS") {
                 cambiaDeFormato(null, motivo)
@@ -294,28 +337,141 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** Botón redondeado y traslúcido, al estilo de la app. */
-    private fun boton(texto: String, onClick: () -> Unit) = Button(this).apply {
-        text = texto
-        isAllCaps = false
-        setTextColor(Color.WHITE)
-        textSize = 14f
-        setPadding(36, 18, 36, 18)
+    // ===================================================================== mandos de abajo
+    /**
+     * La barra de mandos de AURA: todo abajo, con icono y rótulo, y lo que cada botón hace a
+     * la vista. Lo que se puede tocar del canal está aquí y no escondido en menús.
+     */
+    private fun barraDeMandos(p: ExoPlayer): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = View.GONE
         background = GradientDrawable().apply {
-            cornerRadius = 100f
-            setColor(0xB3202020.toInt())
-            setStroke(2, 0x33FFFFFF)
+            cornerRadius = dp(26).toFloat()
+            setColor(0xD9121212.toInt())
+            setStroke(dp(1), 0x26FFFFFF)
         }
-        stateListAnimator = null
-        isFocusable = true
-        setOnFocusChangeListener { v, tiene ->
-            (v.background as? GradientDrawable)?.setColor(if (tiene) 0xE63A3A3A.toInt() else 0xB3202020.toInt())
+        setPadding(dp(10), dp(8), dp(10), dp(8))
+        if (live) {
+            addView(mando("⏯", "Pausa") { p.playWhenReady = !p.playWhenReady; muestraMandos() })
+        } else {
+            addView(mando("⏪", "−10 s") { p.seekTo((p.currentPosition - 10_000).coerceAtLeast(0)); muestraMandos() })
+            addView(mando("⏯", "Pausa") { p.playWhenReady = !p.playWhenReady; muestraMandos() })
+            addView(mando("⏩", "+30 s") { p.seekTo(p.currentPosition + 30_000); muestraMandos() })
         }
-        (layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        )).let { lp -> lp.marginStart = 12; layoutParams = lp }
-        setOnClickListener { onClick() }
+        addView(mando("🔊", "Audio") { dialogoPistas(C.TRACK_TYPE_AUDIO) })
+        addView(mando("💬", "Subtítulos") { dialogoPistas(C.TRACK_TYPE_TEXT) })
+        if (live) addView(mando("⇄", "Formato") { cambiaDeFormato(null, "a mano") || reconectarMismoFormato() })
+        addView(mando("⤢", "Imagen") { cambiaRelacion() })
+        if (live) addView(mando("↻", "Reconectar") { reconectar("a mano") })
+        addView(mando("ℹ", "Datos") { dialogoInfo() })
     }
+
+    /** Un botón de la barra: icono grande arriba y rótulo pequeño debajo. */
+    private fun mando(icono: String, rotulo: String, onClick: () -> Unit): LinearLayout {
+        val fondo = GradientDrawable().apply {
+            cornerRadius = dp(18).toFloat()
+            setColor(0x00000000)
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = fondo
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            isFocusable = true
+            isClickable = true
+            addView(TextView(this@PlayerActivity).apply {
+                text = icono
+                setTextColor(Color.WHITE)
+                textSize = 20f
+                gravity = Gravity.CENTER
+            })
+            addView(TextView(this@PlayerActivity).apply {
+                text = rotulo
+                setTextColor(0xFFBBBBBB.toInt())
+                textSize = 11f
+                gravity = Gravity.CENTER
+            })
+            setOnFocusChangeListener { _, tiene ->
+                fondo.setColor(if (tiene) 0xFF2B6CB0.toInt() else 0x00000000)
+                if (tiene) muestraMandos()
+            }
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(2); marginEnd = dp(2) }
+        }
+    }
+
+    /** Saca los mandos y el rótulo de estado, y los esconde solos a los 6 segundos. */
+    private fun muestraMandos(ocultarEn: Long = 6000) {
+        barra.visibility = View.VISIBLE
+        estado.visibility = View.VISIBLE
+        actualizaEstado()
+        ocultarJob?.cancel()
+        if (ocultarEn <= 0) return
+        ocultarJob = lifecycleScope.launch {
+            delay(ocultarEn)
+            ocultaMandos()
+        }
+    }
+
+    private fun ocultaMandos() {
+        ocultarJob?.cancel()
+        barra.visibility = View.GONE
+        estado.visibility = View.GONE
+    }
+
+    /** El rótulo de arriba: el canal y lo que se está midiendo en este momento. */
+    private fun actualizaEstado() {
+        if (estado.visibility != View.VISIBLE) return
+        val p = player ?: return
+        val url = intentos.getOrNull(intento) ?: ""
+        val v = p.videoFormat
+        val a = p.audioFormat
+        val tecnico = listOfNotNull(
+            Stream.formato(url).takeIf { live },
+            Motor.resolucion(v).takeIf { it != "—" },
+            Motor.nombreCodec(v).takeIf { it != "—" },
+            Motor.nombreCodec(a).takeIf { it != "—" },
+            Motor.canales(a?.channelCount ?: Format.NO_VALUE).takeIf { it != "—" }
+        ).joinToString(" · ")
+        estado.text = if (tecnico.isBlank()) titulo else "$titulo\n$tecnico"
+    }
+
+    /** Cómo se encaja la imagen en la pantalla: ajustada, llena, recortada o estirada. */
+    private fun cambiaRelacion() {
+        val modos = listOf(
+            AspectRatioFrameLayout.RESIZE_MODE_FIT to "Ajustada",
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Llena la pantalla",
+            AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH to "A lo ancho",
+            AspectRatioFrameLayout.RESIZE_MODE_FILL to "Estirada"
+        )
+        relacion = (relacion + 1) % modos.size
+        view.resizeMode = modos[relacion].first
+        aviso.text = "Imagen: ${modos[relacion].second}"
+        aviso.visibility = View.VISIBLE
+        lifecycleScope.launch { delay(1500); aviso.visibility = View.GONE }
+        muestraMandos()
+    }
+
+    /** Cuando ya no quedan formatos por probar, el botón de formato al menos reconecta. */
+    private fun reconectarMismoFormato(): Boolean {
+        if (intentos.size > 1) {
+            // Volver al primero: HLS <-> TS en bucle
+            intento = (intento + 1) % intentos.size
+            cambiosDeFormato++
+            val url = intentos[intento]
+            Formatos.recuerda(itemId, url)
+            aviso.text = "${Stream.formato(url)} · a mano"
+            aviso.visibility = View.VISIBLE
+            poner(url)
+            player?.playWhenReady = true
+        }
+        return true
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     /**
      * Pone a reproducir una de las formas del canal. Antes se vacía el buffer de lo anterior
@@ -325,7 +481,11 @@ class PlayerActivity : ComponentActivity() {
     private fun poner(url: String) {
         val p = player ?: return
         hayImagen = false
-        yaMirePistas = false
+        primerFrameEn = 0L
+        contadoresAudio = null
+        avisoSinSonido = false
+        // Cada emisión se mide de cero (incluido si trae audio MPEG capa II)
+        Motor.olvidaMp2()
         intentoDesde = SystemClock.elapsedRealtime()
         p.stop()
         p.clearMediaItems()
@@ -335,22 +495,47 @@ class PlayerActivity : ComponentActivity() {
 
     // ===================================================================== cambio rápido HLS -> TS
     /**
-     * Ya hay pistas: se compara lo que está llegando con lo que el panel dice que tiene el canal.
-     * Si el HLS está dando una sola pista estéreo y el canal trae más audios o un audio mejor,
-     * se pasa al TS en el momento, sin esperar a que falle nada.
+     * ¿Va a salir sonido? Se mide, no se deduce de ninguna ficha.
+     *
+     * Hay pista de audio pero NINGUNA que este aparato pueda descodificar: eso es lo que pasa
+     * cuando el canal emite en un audio que el HLS declara mal (por ejemplo dice AAC y manda
+     * MP2). En HLS no hay nada que hacer: se salta al TS en el acto, porque en TS el audio
+     * llega etiquetado de verdad y AURA sabe descodificarlo.
      */
-    private fun compruebaSiFaltaAudio() {
+    private fun compruebaElSonido() {
         val p = player ?: return
         if (!live) return
-        val url = intentos.getOrNull(intento) ?: return
-        if (Stream.formato(url) != "HLS") return
-        val audios = p.currentTracks.groups.count { it.type == C.TRACK_TYPE_AUDIO }
-        if (audios == 0) return
-        yaMirePistas = true
-        val llega = p.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }?.getTrackFormat(0)
-        if (Motor.hlsPierdeAudio(currentSource, audios, llega)) {
-            cambiaDeFormato(null, "el HLS no trae el audio del canal")
-        }
+        val grupos = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        if (grupos.isEmpty()) return
+        val sePuede = grupos.any { g -> (0 until g.length).any { g.isTrackSupported(it) } }
+        if (sePuede) return
+        val enHls = Stream.formato(intentos.getOrNull(intento) ?: "") == "HLS"
+        if (enHls && cambiaDeFormato(null, "el audio que declara el HLS no se puede descodificar")) return
+        sinSonido()
+    }
+
+    /** Ya no quedan formatos y sigue sin sonido: se dice claramente qué audio lleva el canal. */
+    private fun sinSonido() {
+        if (avisoSinSonido) return
+        avisoSinSonido = true
+        val p = player ?: return
+        val f = p.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }?.getTrackFormat(0)
+        aviso.text = "Sin sonido: el canal emite en ${Motor.nombreCodec(f)} y este aparato no lo descodifica"
+        aviso.visibility = View.VISIBLE
+    }
+
+    /**
+     * El sonido NO está saliendo aunque la imagen sí va: se mira el contador del descodificador
+     * de audio, que es la prueba de verdad de que entra sonido. Si en segundo y medio desde la
+     * primera imagen no ha entrado ni una trama, el audio de este formato no sirve.
+     */
+    private fun elSonidoNoArranca(ahora: Long): Boolean {
+        if (!hayImagen || primerFrameEn == 0L) return false
+        if (ahora - primerFrameEn < 1_500) return false
+        val p = player ?: return false
+        if (p.currentTracks.groups.none { it.type == C.TRACK_TYPE_AUDIO }) return false
+        val c = contadoresAudio ?: return true
+        return c.queuedInputBufferCount == 0
     }
 
     // ===================================================================== sin cortes
@@ -378,6 +563,13 @@ class PlayerActivity : ComponentActivity() {
                     if (enHls && ahora - intentoDesde > 1_200 && cambiaDeFormato(null, "no arrancaba")) continue
                     // En TS no se cambia de formato (es el bueno): se reconecta
                     if (!enHls && ahora - intentoDesde > 8_000) { reconectar("no arranca"); continue }
+                }
+
+                // Hay imagen pero no entra sonido: en HLS se salta al TS; en TS se dice por qué
+                if (!avisoSinSonido && elSonidoNoArranca(ahora)) {
+                    val enHls = Stream.formato(intentos.getOrNull(intento) ?: "") == "HLS"
+                    if (enHls && cambiaDeFormato(null, "el HLS no da sonido")) continue
+                    sinSonido()
                 }
 
                 when {
@@ -513,12 +705,14 @@ class PlayerActivity : ComponentActivity() {
 
     // ===================================================================== pistas
     /** Menú de audios y subtítulos del propio flujo (en TS salen todos los del canal). */
-    private fun dialogoPistas() {
+    private fun dialogoPistas(solo: Int = C.TRACK_TYPE_NONE) {
         val p = player ?: return
+        muestraMandos()
         val etiquetas = ArrayList<String>()
         val acciones = ArrayList<() -> Unit>()
 
         fun anade(tipo: Int, titulo: String) {
+            if (solo != C.TRACK_TYPE_NONE && solo != tipo) return
             val grupos = p.currentTracks.groups.filter { it.type == tipo }
             if (grupos.isEmpty()) return
             etiquetas.add("— $titulo —")
@@ -548,7 +742,7 @@ class PlayerActivity : ComponentActivity() {
 
         anade(C.TRACK_TYPE_AUDIO, "Audio")
         anade(C.TRACK_TYPE_TEXT, "Subtítulos")
-        if (p.currentTracks.groups.any { it.type == C.TRACK_TYPE_TEXT }) {
+        if (solo != C.TRACK_TYPE_AUDIO && p.currentTracks.groups.any { it.type == C.TRACK_TYPE_TEXT }) {
             etiquetas.add("○  Sin subtítulos")
             acciones.add {
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
@@ -556,15 +750,22 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         if (etiquetas.isEmpty()) {
+            val que = if (solo == C.TRACK_TYPE_TEXT) "subtítulos" else "más pistas de audio"
             AlertDialog.Builder(this).setTitle("Pistas")
-                .setMessage("Este canal solo está dando una pista de audio.")
+                .setMessage("Este canal no está dando $que ahora mismo.")
                 .setPositiveButton("Aceptar", null)
                 .setNeutralButton("Pedirlo en TS") { _, _ -> cambiaDeFormato(null, "a mano") }
                 .show()
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("Pistas de audio y subtítulos")
+            .setTitle(
+                when (solo) {
+                    C.TRACK_TYPE_AUDIO -> "Pistas de audio"
+                    C.TRACK_TYPE_TEXT -> "Subtítulos"
+                    else -> "Pistas de audio y subtítulos"
+                }
+            )
             .setItems(etiquetas.toTypedArray()) { _, i -> acciones[i]() }
             .show()
     }
@@ -619,8 +820,10 @@ class PlayerActivity : ComponentActivity() {
             appendLine("  Decodifica:   ${Motor.tipoDeDecodificador(decAudio)}")
             appendLine("  Pistas:       $audios de audio · $subs de subtítulos")
             appendLine()
-            appendLine("LO QUE EL PLUGIN TIENE ANALIZADO")
+            appendLine("LO QUE EL PLUGIN ANALIZÓ EN SU DÍA (no decide nada)")
             appendLine("  ${Motor.loQueDeclara(currentSource)}")
+            appendLine("  Este dato es del último análisis del plugin y puede estar viejo.")
+            appendLine("  AURA elige HLS o TS con lo que mide aquí, no con esto.")
             appendLine()
             appendLine("RED Y BUFFER")
             appendLine("  Buffer:       ${Motor.segundos(p.totalBufferedDuration)} de ${Motor.BUFFER_DIRECTO_S} s (se vacía solo)")
@@ -640,12 +843,19 @@ class PlayerActivity : ComponentActivity() {
     // ===================================================================== mando
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val p = player ?: return super.onKeyDown(keyCode, event)
+        // Cualquier tecla de moverse saca los mandos (y en directo, les da el foco)
+        if (keyCode in DIRECCIONES && barra.visibility != View.VISIBLE) {
+            muestraMandos()
+            if (live) barra.getChildAt(0)?.requestFocus()
+            return true
+        }
         when (keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { p.playWhenReady = !p.playWhenReady; return true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { p.seekTo(p.currentPosition + 30_000); return true }
             KeyEvent.KEYCODE_MEDIA_REWIND -> { p.seekTo((p.currentPosition - 10_000).coerceAtLeast(0)); return true }
             KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_PROG_YELLOW -> { dialogoInfo(); return true }
-            KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK, KeyEvent.KEYCODE_PROG_BLUE -> { dialogoPistas(); return true }
+            KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK, KeyEvent.KEYCODE_PROG_BLUE -> { dialogoPistas(C.TRACK_TYPE_AUDIO); return true }
+            KeyEvent.KEYCODE_CAPTIONS -> { dialogoPistas(C.TRACK_TYPE_TEXT); return true }
             KeyEvent.KEYCODE_PROG_GREEN -> { cambiaDeFormato(null, "a mano"); return true }
             KeyEvent.KEYCODE_PROG_RED -> { reconectar("a mano"); return true }
         }

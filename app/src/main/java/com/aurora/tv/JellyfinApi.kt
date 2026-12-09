@@ -359,6 +359,39 @@ class JellyfinApi(private val prefs: Prefs) {
         call("POST", "/Playlists/$listaId/Items?Ids=$itemId&userId=$userId")
     }
 
+    /**
+     * Lo que hay dentro de una lista. Cada elemento trae además su «entrada» en la lista
+     * (PlaylistItemId), que es lo que hay que mandar para quitarlo: el mismo título puede
+     * estar varias veces, y se quita el que se eligió.
+     */
+    suspend fun itemsDeLista(listaId: String): List<Item> {
+        val j = JSONObject(call("GET", "/Playlists/$listaId/Items?UserId=$userId&Fields=$fields"))
+        val arr = j.optJSONArray("Items") ?: return emptyList()
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            parseItem(o).copy(entradaEnLista = o.optString("PlaylistItemId", "").ifBlank { null })
+        }
+    }
+
+    /** Quita de la lista las entradas indicadas (no borra nada de la biblioteca). */
+    suspend fun quitarDeLista(listaId: String, entradas: List<String>) {
+        if (entradas.isEmpty()) return
+        call("DELETE", "/Playlists/$listaId/Items?EntryIds=" + entradas.joinToString(","))
+    }
+
+    /** Cambia el nombre de una lista. */
+    suspend fun renombrarLista(listaId: String, nombre: String) {
+        call("POST", "/Playlists/$listaId", JSONObject().put("Name", nombre).toString())
+    }
+
+    /** Borra la lista entera (los títulos siguen en la biblioteca). */
+    suspend fun borrarLista(listaId: String) {
+        call("DELETE", "/Items/$listaId")
+    }
+
+    /** Crea una lista vacía, para poder llenarla después. */
+    suspend fun crearListaVacia(nombre: String): String = crearLista(nombre, null)
+
     // ---------------------------------------------------------------- pantalla de inicio del usuario
     /**
      * Las secciones de Inicio tal y como las tiene puestas el usuario en Jellyfin (Ajustes →
