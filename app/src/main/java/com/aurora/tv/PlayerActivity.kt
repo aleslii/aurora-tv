@@ -284,6 +284,22 @@ class PlayerActivity : ComponentActivity() {
                 perdidos += n
             }
 
+            /**
+             * En cuanto se sabe QUÉ audio lleva el canal (antes incluso de que suene nada), se
+             * mira contra la lista de Compatibilidad.kt. Es el momento más temprano posible.
+             */
+            override fun onAudioInputFormatChanged(
+                e: AnalyticsListener.EventTime,
+                formato: Format,
+                reuso: androidx.media3.exoplayer.DecoderReuseEvaluation?
+            ) {
+                actualizaEstado()
+                if (!live) return
+                if (Stream.formato(intentos.getOrNull(intento) ?: "") != "HLS") return
+                val motivo = Compatibilidad.motivoParaPedirloEnTs(player?.videoFormat, formato) ?: return
+                cambiaDeFormato(null, motivo)
+            }
+
             /** Los contadores del descodificador de audio: con ellos se MIDE si entra sonido. */
             override fun onAudioEnabled(e: AnalyticsListener.EventTime, c: androidx.media3.exoplayer.DecoderCounters) {
                 contadoresAudio = c
@@ -554,9 +570,23 @@ class PlayerActivity : ComponentActivity() {
         if (!live) return
         val grupos = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         if (grupos.isEmpty()) return
+        val enHls = Stream.formato(intentos.getOrNull(intento) ?: "") == "HLS"
+
+        // 1) Lo primero y lo más rápido: ¿lo que lleva el canal es de lo que NO va dentro de un
+        //    HLS? (la lista está en Compatibilidad.kt). No se espera a ver si suena, porque hay
+        //    casos —el MP2 es uno— en los que el descodificador arranca y aun así no sale nada.
+        if (enHls) {
+            val audio = grupos.firstOrNull()?.let { g ->
+                (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) }
+                    ?: g.getTrackFormat(0)
+            }
+            val motivo = Compatibilidad.motivoParaPedirloEnTs(p.videoFormat, audio)
+            if (motivo != null && cambiaDeFormato(null, motivo)) return
+        }
+
+        // 2) Y si además no hay ni una pista que este aparato pueda descodificar, se dice.
         val sePuede = grupos.any { g -> (0 until g.length).any { g.isTrackSupported(it) } }
         if (sePuede) return
-        val enHls = Stream.formato(intentos.getOrNull(intento) ?: "") == "HLS"
         if (enHls && cambiaDeFormato(null, "el audio que declara el HLS no se puede descodificar")) return
         sinSonido()
     }
@@ -922,6 +952,10 @@ class PlayerActivity : ComponentActivity() {
             appendLine("  Muestreo:     ${if ((a?.sampleRate ?: Format.NO_VALUE) > 0) "${a?.sampleRate} Hz" else "—"}")
             appendLine("  Decodifica:   ${Motor.tipoDeDecodificador(decAudio)}")
             appendLine("  Pistas:       $audios de audio · $subs de subtítulos")
+            Compatibilidad.motivoParaPedirloEnTs(v, a)?.let { appendLine("  Ojo:          $it") }
+            if (Compatibilidad.necesitaFfmpeg(a)) {
+                appendLine("  Nota:         este audio solo lo saca FFmpeg; MP2 nativo: ${if (Motor.ffmpegSabeMp2) "sí" else "no (va por el de MP3)"}")
+            }
             appendLine()
             appendLine("LO QUE EL PLUGIN ANALIZÓ EN SU DÍA (no decide nada)")
             appendLine("  ${Motor.loQueDeclara(currentSource)}")

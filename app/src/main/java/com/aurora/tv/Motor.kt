@@ -121,12 +121,27 @@ object Motor {
      * descodificador mp2. Así que a las pistas en capa I o II se les cambia la etiqueta a
      * «audio/mpeg» y FFmpeg las saca sin problema.
      */
+    /**
+     * ¿El FFmpeg que lleva la app sabe MP2 por su cuenta? Si lo sabe, no hay que reetiquetar
+     * nada y se deja la pista tal cual (mejor, porque así usa el descodificador exacto).
+     * Si no lo sabe, se le pasa como «audio/mpeg» y lo saca con el de MP3, que es el mismo.
+     */
+    val ffmpegSabeMp2: Boolean by lazy {
+        runCatching {
+            androidx.media3.decoder.ffmpeg.FfmpegLibrary.supportsFormat(MimeTypes.AUDIO_MPEG_L2)
+        }.getOrDefault(false)
+    }
+
     private class PistaQueArreglaMp2(private val real: TrackOutput) : TrackOutput by real {
         override fun format(format: Format) {
             val m = format.sampleMimeType
             if (m == MimeTypes.AUDIO_MPEG_L1 || m == MimeTypes.AUDIO_MPEG_L2) {
                 hayMpegCapa2 = true
-                real.format(format.buildUpon().setSampleMimeType(MimeTypes.AUDIO_MPEG).build())
+                if (ffmpegSabeMp2) {
+                    real.format(format)
+                } else {
+                    real.format(format.buildUpon().setSampleMimeType(MimeTypes.AUDIO_MPEG).build())
+                }
             } else {
                 real.format(format)
             }
