@@ -538,13 +538,14 @@ class PlayerActivity : ComponentActivity() {
             copy(
                 titulo = titulo,
                 audio = listOfNotNull(
-                    a?.language?.let { Motor.idioma(it) },
+                    Motor.idioma(a).ifBlank { null },
                     Motor.canales(a?.channelCount ?: Format.NO_VALUE).takeIf { it != "—" }
                 ).joinToString(" ").ifBlank { "—" },
-                subtitulos = if (subs == null) "No" else Motor.idioma(
-                    (0 until subs.length).firstOrNull { subs.isTrackSelected(it) }
-                        ?.let { subs.getTrackFormat(it).language } ?: ""
-                ),
+                subtitulos = if (subs == null) "No" else {
+                    val f = (0 until subs.length).firstOrNull { subs.isTrackSelected(it) }
+                        ?.let { subs.getTrackFormat(it) }
+                    Motor.idioma(f).ifBlank { "Sí" }
+                },
                 formato = Stream.formato(intentos.getOrNull(intento) ?: "").takeIf { live } ?: "",
                 hora = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
             )
