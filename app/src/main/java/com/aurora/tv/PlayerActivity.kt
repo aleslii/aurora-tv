@@ -309,6 +309,7 @@ class PlayerActivity : ComponentActivity() {
         p.playWhenReady = true
 
         arrancaVigilante()
+        escuchaLosAvisos()
 
         val ms = currentSource
         val id = itemId
@@ -319,6 +320,49 @@ class PlayerActivity : ComponentActivity() {
                     delay(10_000)
                     val pl = player ?: break
                     api.reportProgress(id, ms, pl.currentPosition, !pl.isPlaying)
+                }
+            }
+        }
+    }
+
+    /**
+     * Los avisos del plugin, encima del vídeo.
+     *
+     * Es justo donde hacen falta: el aviso de canal caído, el de la cuenta o el del operador
+     * llegan casi siempre con el canal puesto. Los que el plugin manda con duración salen como
+     * un rótulo y se van solos; los que manda sin duración paran y piden «Aceptar», que para
+     * eso los marca así. Además se obedece la orden de pausa que el plugin manda con los
+     * avisos importantes.
+     */
+    private fun escuchaLosAvisos() {
+        Avisos.mandoDeReproduccion = { orden ->
+            runOnUiThread {
+                when (orden.lowercase()) {
+                    "pause" -> player?.playWhenReady = false
+                    "unpause", "play" -> player?.playWhenReady = true
+                }
+            }
+        }
+        lifecycleScope.launch {
+            while (true) {
+                delay(400)
+                val a = Avisos.pendientes.firstOrNull() ?: continue
+                if (a.hayQueCerrarlo) {
+                    Avisos.cierra(a)
+                    val estaba = player?.playWhenReady ?: false
+                    player?.playWhenReady = false
+                    AlertDialog.Builder(this@PlayerActivity)
+                        .setTitle(a.titulo)
+                        .setMessage(a.texto)
+                        .setCancelable(false)
+                        .setPositiveButton("Aceptar") { _, _ -> player?.playWhenReady = estaba }
+                        .show()
+                } else {
+                    Avisos.cierra(a)
+                    aviso.text = a.texto
+                    aviso.visibility = View.VISIBLE
+                    delay(a.segundos.coerceIn(4, 60) * 1000L)
+                    if (aviso.text == a.texto) aviso.visibility = View.GONE
                 }
             }
         }
@@ -929,6 +973,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         progressJob?.cancel()
         vigilante?.cancel()
+        Avisos.mandoDeReproduccion = null
         val p = player
         val ms = currentSource
         val id = itemId

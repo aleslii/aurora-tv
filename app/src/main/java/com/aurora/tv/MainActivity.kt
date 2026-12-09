@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -34,6 +35,7 @@ import com.aurora.tv.ui.LibraryTab
 import com.aurora.tv.ui.ListasTab
 import com.aurora.tv.ui.LocalCompact
 import com.aurora.tv.ui.LocalIsTv
+import com.aurora.tv.ui.AvisoEnPantalla
 import com.aurora.tv.ui.Marca
 import com.aurora.tv.ui.RoundIconButton
 import com.aurora.tv.ui.TvTab
@@ -127,7 +129,7 @@ fun App() {
                     if (u == null) updateMsg = "Ya tienes la última versión (${BuildConfig.VERSION_NAME})." else update = u
                 }
             },
-            onLogout = { prefs.logout(); logged = false })
+            onLogout = { Avisos.para(); prefs.logout(); logged = false })
     }
 
     if (vpnDialog) {
@@ -270,6 +272,13 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
     BackHandler(enabled = stack.isEmpty() && dest != Dest.INICIO) { destName = Dest.INICIO.name }
 
+    // La conexión con el servidor por la que llegan los avisos del plugin (canal caído, cuenta
+    // a punto de caducar, aviso del operador…). Se abre al entrar y se cierra al salir.
+    DisposableEffect(Unit) {
+        Avisos.arranca(prefs)
+        onDispose { }
+    }
+
     val content: @Composable () -> Unit = {
         val top = stack.lastOrNull()
         if (top != null) {
@@ -306,7 +315,11 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
                     onListas = { go(Dest.LISTAS) },
                     onSettings = { go(Dest.AJUSTES) }
                 )
-                Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    content()
+                    // Los avisos del plugin van por encima de todo
+                    AvisoEnPantalla()
+                }
                 BottomBar(dest.takeIf { it in PRINCIPALES }, principales(hayCanales), onSelect = go)
             }
         }
