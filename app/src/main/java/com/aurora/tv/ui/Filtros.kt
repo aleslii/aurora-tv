@@ -96,13 +96,34 @@ data class Filtro(
     val generos: Set<String> = emptySet(),
     val anios: Set<String> = emptySet(),
     val edades: Set<String> = emptySet(),
+    /** Tipo de contenido: película, serie, episodio, libro… (los tipos de Jellyfin). */
+    val tipos: Set<String> = emptySet(),
     val mirada: Mirada = Mirada.POSTER,
     /** Para que «Aleatorio» no cambie el orden en cada repintado. */
     val semilla: Int = 0
 ) {
     /** Cuántos filtros están puestos (el orden y la vista no cuentan). */
-    val activos: Int get() = marcas.size + generos.size + anios.size + edades.size
+    val activos: Int get() = marcas.size + generos.size + anios.size + edades.size + tipos.size
 }
+
+/** Nombre en cristiano de los tipos de Jellyfin. */
+fun nombreTipo(t: String): String = when (t) {
+    "Movie" -> "Películas"
+    "Series" -> "Series"
+    "Season" -> "Temporadas"
+    "Episode" -> "Episodios"
+    "Book" -> "Libros"
+    "BoxSet" -> "Colecciones"
+    "Video" -> "Vídeos"
+    "TvChannel" -> "Canales"
+    "MusicAlbum" -> "Discos"
+    "Audio" -> "Canciones"
+    else -> t
+}
+
+/** Los tipos que de verdad hay en esta lista (solo se ofrece filtrar si hay más de uno). */
+fun tiposDe(lista: List<Item>): List<String> =
+    lista.filter { !it.isBrowsable }.map { it.type }.filter { it.isNotBlank() }.distinct().sorted()
 
 /** Década de un año: 1998 -> «1990». */
 private fun decada(year: Int?): String? = year?.let { ((it / 10) * 10).toString() }
@@ -145,6 +166,7 @@ fun aplicar(lista: List<Item>, f: Filtro): List<Item> {
     if (f.generos.isNotEmpty()) items = items.filter { i -> i.genres.any { it in f.generos } }
     if (f.anios.isNotEmpty()) items = items.filter { i -> i.year?.toString() in f.anios || decada(i.year) in f.anios }
     if (f.edades.isNotEmpty()) items = items.filter { it.officialRating in f.edades }
+    if (f.tipos.isNotEmpty()) items = items.filter { it.type in f.tipos }
 
     if (f.orden == Orden.ALEATORIO) {
         return carpetas.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }) + items.shuffled(Random(f.semilla))
@@ -158,8 +180,9 @@ fun aplicar(lista: List<Item>, f: Filtro): List<Item> {
         Orden.ALEATORIO -> compareBy { it.name }
     }
     val orden = if (f.desc) comp.reversed() else comp
-    // Las carpetas van siempre delante y por nombre: son las secciones de la biblioteca.
-    return carpetas.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }) + items.sortedWith(orden)
+    // Las carpetas van siempre delante, y se ordenan igual que lo demás: así «lo más nuevo
+    // delante» también vale para las carpetas (autores de libros, Cine 2026…).
+    return carpetas.sortedWith(orden) + items.sortedWith(orden)
 }
 
 /** Filtro de esta carpeta, recordado durante la sesión. */
@@ -194,6 +217,7 @@ fun BarraFiltros(lista: List<Item>, filtro: Filtro, onCambio: (Filtro) -> Unit) 
         items(filtro.generos.toList()) { g -> SelectChip("$g  ✕", true, { onCambio(filtro.copy(generos = filtro.generos - g)) }) }
         items(filtro.anios.toList()) { a -> SelectChip("${etiquetaAnio(a)}  ✕", true, { onCambio(filtro.copy(anios = filtro.anios - a)) }) }
         items(filtro.edades.toList()) { e -> SelectChip("$e  ✕", true, { onCambio(filtro.copy(edades = filtro.edades - e)) }) }
+        items(filtro.tipos.toList()) { t -> SelectChip(nombreTipo(t) + "  ✕", true, { onCambio(filtro.copy(tipos = filtro.tipos - t)) }) }
     }
 
     if (orden) AlertDialog(
@@ -241,6 +265,15 @@ fun BarraFiltros(lista: List<Item>, filtro: Filtro, onCambio: (Filtro) -> Unit) 
                         anios.forEach { a ->
                             Opcion(etiquetaAnio(a), a in filtro.anios) {
                                 onCambio(filtro.copy(anios = if (a in filtro.anios) filtro.anios - a else filtro.anios + a))
+                            }
+                        }
+                    }
+                    val tipos = tiposDe(lista)
+                    if (tipos.size > 1) {
+                        Apartado("Tipo")
+                        tipos.forEach { t ->
+                            Opcion(nombreTipo(t), t in filtro.tipos) {
+                                onCambio(filtro.copy(tipos = if (t in filtro.tipos) filtro.tipos - t else filtro.tipos + t))
                             }
                         }
                     }

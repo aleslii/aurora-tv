@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
@@ -53,6 +54,8 @@ fun PosterCard(
     aspect: Float = 2f / 3f,
     badge: String? = null,
     progress: Float = 0f,
+    /** Para logos de canal: se ve entero dentro de la tarjeta en vez de recortarse. */
+    entera: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -75,7 +78,11 @@ fun PosterCard(
                 .then(if (focused) Modifier.border(3.dp, JfGradient, shape) else Modifier)
         ) {
             if (imageUrl != null) {
-                AsyncImage(model = imageUrl, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                AsyncImage(
+                    model = imageUrl, contentDescription = title,
+                    contentScale = if (entera) ContentScale.Fit else ContentScale.Crop,
+                    modifier = if (entera) Modifier.fillMaxSize().padding(10.dp) else Modifier.fillMaxSize()
+                )
             } else {
                 Text(title, color = JfMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center).padding(8.dp), maxLines = 4)
             }
@@ -181,5 +188,31 @@ fun Message(text: String, color: Color = JfMuted) {
 fun Pills(items: List<String>) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items.filter { it.isNotBlank() }.forEach { Chip(it, Color(0xCC2A2A2A)) }
+    }
+}
+
+/**
+ * La marca AURA. Letras anchas y separadas, con una raya de degradado debajo: así no queda
+ * como un texto cualquiera sino como un logotipo.
+ */
+@Composable
+fun Marca(grande: Boolean = false, color: Color = Color.White) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            "AURA",
+            color = color,
+            fontSize = if (grande) 52.sp else 22.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = if (grande) 14.sp else 5.sp,
+            maxLines = 1
+        )
+        Spacer(Modifier.height(if (grande) 6.dp else 3.dp))
+        Box(
+            Modifier
+                .width(if (grande) 118.dp else 56.dp)
+                .height(if (grande) 4.dp else 2.dp)
+                .clip(RoundedCornerShape(50))
+                .background(if (color == Color.White) Color(0x66FFFFFF) else JfGradient)
+        )
     }
 }

@@ -77,5 +77,7 @@ dependencies {
     // que ningún canal se quede sin sonido sin pedirle al servidor que convierta nada.
     // Compilación de Jellyfin para media3, en Maven Central.
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1")
+    // Códigos QR dibujados en el propio aparato (entrada por código)
+    implementation("com.google.zxing:core:3.5.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }

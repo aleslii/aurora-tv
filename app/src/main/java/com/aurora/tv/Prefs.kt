@@ -30,6 +30,29 @@ class Prefs(context: Context) {
         get() = p.getBoolean("avisarSinVpn", true)
         set(v) = p.edit().putBoolean("avisarSinVpn", v).apply()
 
+    /** Idioma que se elige solo para el audio y los subtítulos (código ISO: spa, eng…). */
+    var audioIdioma: String
+        get() = p.getString("audioIdioma", "spa") ?: "spa"
+        set(v) = p.edit().putString("audioIdioma", v).apply()
+    var subsIdioma: String
+        get() = p.getString("subsIdioma", "spa") ?: "spa"
+        set(v) = p.edit().putString("subsIdioma", v).apply()
+    /** Poner subtítulos sin que haya que pedirlos. */
+    var subsSiempre: Boolean
+        get() = p.getBoolean("subsSiempre", false)
+        set(v) = p.edit().putBoolean("subsSiempre", v).apply()
+
+    /**
+     * Lo último que dijo el plugin sobre la entrada por código. Se guarda para que la pantalla de
+     * entrada ya salga bien montada antes de que conteste el servidor.
+     */
+    var entradaPorCodigo: Boolean
+        get() = p.getBoolean("entradaPorCodigo", false)
+        set(v) = p.edit().putBoolean("entradaPorCodigo", v).apply()
+    var usuarioYClave: Boolean
+        get() = p.getBoolean("usuarioYClave", true)
+        set(v) = p.edit().putBoolean("usuarioYClave", v).apply()
+
     /** Identificador fijo de ESTE aparato: es el que se autoriza en el servidor para cada usuario. */
     val deviceId: String
         get() {

@@ -5,16 +5,12 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.Home
@@ -29,21 +25,17 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import com.aurora.tv.ui.Browser
 import com.aurora.tv.ui.LibraryTab
 import com.aurora.tv.ui.LocalCompact
 import com.aurora.tv.ui.LocalIsTv
+import com.aurora.tv.ui.Marca
 import com.aurora.tv.ui.RoundIconButton
 import com.aurora.tv.ui.TvTab
 import com.aurora.tv.ui.JfMuted
-import com.aurora.tv.ui.JfSurface2
-import kotlinx.coroutines.delay
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -195,7 +187,7 @@ fun App() {
 
 enum class Dest(val label: String, val icon: ImageVector) {
     INICIO("Inicio", Icons.Rounded.Home),
-    TV("TV", Icons.Rounded.LiveTv),
+    TV("Categorías", Icons.Rounded.LiveTv),
     PELICULAS("Películas", Icons.Rounded.Movie),
     SERIES("Series", Icons.Rounded.Tv),
     LIBROS("Libros", Icons.Rounded.Book),
@@ -247,7 +239,6 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
 
     val open: (Item) -> Unit = { i ->
         when {
-            i.type == "TvChannel" -> scope.launch { playItem(ctx, api, i, true, showProblem, live = true) }
             i.type == "Book" -> openBook(ctx, api, i)
             i.type == "Season" -> {}
             else -> stack.add(i)
@@ -270,7 +261,7 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
         } else key(dest) {
             when (dest) {
                 Dest.INICIO -> HomeTab(api, open)
-                Dest.TV -> TvTab(api, prefs, showProblem)
+                Dest.TV -> TvTab(api, prefs, open)
                 Dest.PELICULAS -> LibraryTab(api, "movies", "Movie", "No hay películas", open)
                 Dest.SERIES -> LibraryTab(api, "tvshows", "Series", "No hay series", open)
                 Dest.LIBROS -> LibraryTab(api, "books", "Book", "No hay libros", open)
@@ -283,19 +274,12 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
     BoxWithConstraints(Modifier.fillMaxSize().background(JfBg)) {
         val compact = !isTv && maxWidth < 600.dp
         CompositionLocalProvider(LocalCompact provides compact, LocalIsTv provides isTv) {
-            if (compact) {
-                // Móvil: barra superior (logo, VPN, buscar, ajustes) y barra inferior con las secciones
-                Column(Modifier.fillMaxSize()) {
-                    if (stack.isEmpty()) TopBar(vpn, onSearch = { go(Dest.BUSCAR) }, onSettings = { go(Dest.AJUSTES) })
-                    Box(Modifier.weight(1f).fillMaxWidth()) { content() }
-                    BottomBar(dest.takeIf { it in PRINCIPALES }, principales(hayCanales), onSelect = go)
-                }
-            } else {
-                // TV y tabletas: menú lateral como Google TV
-                Row(Modifier.fillMaxSize()) {
-                    SideRail(dest, stack.isEmpty(), vpn, isTv, principales(hayCanales), onSelect = go)
-                    Box(Modifier.weight(1f).fillMaxHeight()) { content() }
-                }
+            // Mismo esquema en móvil, móvil desplegable, tableta y tele: barra de arriba con la
+            // marca y la VPN, y menú abajo. Sin barras laterales negras comiendo pantalla.
+            Column(Modifier.fillMaxSize()) {
+                if (stack.isEmpty()) TopBar(vpn, onSearch = { go(Dest.BUSCAR) }, onSettings = { go(Dest.AJUSTES) })
+                Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+                BottomBar(dest.takeIf { it in PRINCIPALES }, principales(hayCanales), onSelect = go)
             }
         }
     }
@@ -341,7 +325,7 @@ private fun TopBar(vpn: Boolean, onSearch: () -> Unit, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         LogoMark(30.dp)
         Spacer(Modifier.width(10.dp))
-        Text("AURA", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Black)
+        Marca()
         Spacer(Modifier.weight(1f))
         VpnBadge(vpn, onSettings)
         Spacer(Modifier.width(6.dp))
@@ -372,48 +356,5 @@ private fun BottomBar(selected: Dest?, secciones: List<Dest>, onSelect: (Dest) -
                 Text(d.label, color = if (sel) Color.White else JfMuted, fontSize = 11.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
             }
         }
-    }
-}
-
-@Composable
-private fun SideRail(dest: Dest, home: Boolean, vpn: Boolean, isTv: Boolean, secciones: List<Dest>, onSelect: (Dest) -> Unit) {
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (isTv) { delay(250); runCatching { first.requestFocus() } } }
-    Column(
-        Modifier.width(96.dp).fillMaxHeight().background(Color(0xFF151515)).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        LogoMark(40.dp)
-        Spacer(Modifier.height(8.dp))
-        VpnBadge(vpn) { onSelect(Dest.AJUSTES) }
-        Spacer(Modifier.height(10.dp))
-        (secciones + Dest.BUSCAR + Dest.AJUSTES).forEach { d ->
-            RailItem(d, selected = d == dest && home, modifier = if (d == dest) Modifier.focusRequester(first) else Modifier) { onSelect(d) }
-        }
-    }
-}
-
-@Composable
-private fun RailItem(d: Dest, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.1f else 1f, label = "rail")
-    Column(
-        modifier.width(84.dp).graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (focused) JfSurface2 else Color.Transparent)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable { onClick() }
-            .padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            Modifier.size(width = 52.dp, height = 32.dp).clip(RoundedCornerShape(50))
-                .then(if (selected) Modifier.background(JfGradient) else Modifier),
-            contentAlignment = Alignment.Center
-        ) { Icon(d.icon, d.label, tint = if (selected || focused) Color.White else JfMuted, modifier = Modifier.size(22.dp)) }
-        Spacer(Modifier.height(3.dp))
-        Text(d.label, color = if (selected || focused) Color.White else JfMuted, fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
     }
 }

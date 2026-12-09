@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
@@ -101,6 +102,7 @@ class PlayerActivity : ComponentActivity() {
     private var decAudio: String? = null
     private var perdidos = 0
     private var infoAbierta: AlertDialog? = null
+    private lateinit var botones: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -112,11 +114,14 @@ class PlayerActivity : ComponentActivity() {
         val startMs = intent.getLongExtra(EXTRA_START, 0L)
         itemId = intent.getStringExtra(EXTRA_ITEM)
 
+        val prefs = Prefs(this)
         val selector = DefaultTrackSelector(this).apply {
             setParameters(
                 buildUponParameters()
-                    .setPreferredAudioLanguages("spa", "es", "eng")
-                    .setPreferredTextLanguages("spa", "es")
+                    .setPreferredAudioLanguages(prefs.audioIdioma, prefs.audioIdioma.take(2), "spa", "es")
+                    .setPreferredTextLanguages(prefs.subsIdioma, prefs.subsIdioma.take(2))
+                    .setSelectUndeterminedTextLanguage(false)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !prefs.subsSiempre)
                     .setForceHighestSupportedBitrate(true)
                     // Nunca bajar a una pista que el aparato «no admite»: si no puede, error y aviso
                     .setExceedVideoConstraintsIfNecessary(false)
@@ -155,9 +160,15 @@ class PlayerActivity : ComponentActivity() {
             textSize = 14f
             visibility = View.GONE
         }
-        val botones = LinearLayout(this).apply {
+        // Mandos propios: salen y se van con los controles del reproductor, no se quedan pegados
+        botones = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(boton("Pistas") { dialogoPistas() })
+            visibility = View.GONE
+            if (!live) {
+                addView(boton("− 10 s") { p.seekTo((p.currentPosition - 10_000).coerceAtLeast(0)) })
+                addView(boton("+ 30 s") { p.seekTo(p.currentPosition + 30_000) })
+            }
+            addView(boton("Audio") { dialogoPistas() })
             addView(boton("Información") { dialogoInfo() })
         }
         setContentView(FrameLayout(this).apply {
@@ -168,6 +179,10 @@ class PlayerActivity : ComponentActivity() {
             addView(aviso, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START
             ).apply { topMargin = 28; leftMargin = 28 })
+        })
+
+        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visible ->
+            botones.visibility = if (visible == View.VISIBLE) View.VISIBLE else View.GONE
         })
 
         p.addListener(object : Player.Listener {
@@ -269,12 +284,26 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    /** Botón redondeado y traslúcido, al estilo de la app. */
     private fun boton(texto: String, onClick: () -> Unit) = Button(this).apply {
         text = texto
         isAllCaps = false
         setTextColor(Color.WHITE)
-        setBackgroundColor(0x99202020.toInt())
+        textSize = 14f
+        setPadding(36, 18, 36, 18)
+        background = GradientDrawable().apply {
+            cornerRadius = 100f
+            setColor(0xB3202020.toInt())
+            setStroke(2, 0x33FFFFFF)
+        }
+        stateListAnimator = null
         isFocusable = true
+        setOnFocusChangeListener { v, tiene ->
+            (v.background as? GradientDrawable)?.setColor(if (tiene) 0xE63A3A3A.toInt() else 0xB3202020.toInt())
+        }
+        (layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )).let { lp -> lp.marginStart = 12; layoutParams = lp }
         setOnClickListener { onClick() }
     }
 

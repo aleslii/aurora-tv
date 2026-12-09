@@ -283,7 +283,73 @@ class JellyfinApi(private val prefs: Prefs) {
         call("POST", "/Sessions/Playing/Stopped", b.toString())
     }
 
-    // ---------------------------------------------------------------- plugin (más adelante)
-    /** Configuración que dará el plugin de AURA en el servidor (si está instalado). */
-    suspend fun pluginConfig(): JSONObject? = runCatching { JSONObject(call("GET", "/AuroraTv/Config")) }.getOrNull()
+    // ---------------------------------------------------------------- pantalla de inicio del usuario
+    /**
+     * Las secciones de Inicio tal y como las tiene puestas el usuario en Jellyfin (Ajustes →
+     * Inicio). Devuelve sus nombres en su orden: resume, nextup, latestmedia, smalllibrarytiles…
+     * Si el usuario no ha tocado nada, devuelve la lista vacía y se usa el orden de siempre.
+     */
+    suspend fun homeSections(): List<String> = runCatching {
+        val j = JSONObject(call("GET", "/DisplayPreferences/usersettings?userId=$userId&client=emby"))
+        val c = j.optJSONObject("CustomPrefs") ?: return@runCatching emptyList()
+        (0..6).mapNotNull { n -> c.optString("homeSection$n", "").ifBlank { null } }
+            .filter { it != "none" }
+    }.getOrDefault(emptyList())
+
+    // ---------------------------------------------------------------- ficha completa
+    /** Datos de la ficha que no vienen en los listados: lema, reparto, estudios y tráilers. */
+    data class Ficha(
+        val tagline: String = "",
+        val reparto: List<Pair<String, String>> = emptyList(),
+        val direccion: List<String> = emptyList(),
+        val estudios: List<String> = emptyList(),
+        val trailers: List<Pair<String, String>> = emptyList()
+    )
+
+    suspend fun ficha(id: String): Ficha = runCatching {
+        val j = JSONObject(call("GET", "/Users/$userId/Items/$id?Fields=Overview,Genres,People,Studios,RemoteTrailers,Taglines,ProviderIds"))
+        val tag = j.optJSONArray("Taglines")?.optString(0, "") ?: ""
+        val gente = j.optJSONArray("People") ?: JSONArray()
+        val reparto = ArrayList<Pair<String, String>>()
+        val direccion = ArrayList<String>()
+        for (i in 0 until gente.length()) {
+            val p = gente.getJSONObject(i)
+            val nombre = p.optString("Name", "")
+            when (p.optString("Type", "")) {
+                "Actor" -> if (reparto.size < 12) reparto.add(nombre to p.optString("Role", ""))
+                "Director" -> direccion.add(nombre)
+            }
+        }
+        val est = j.optJSONArray("Studios") ?: JSONArray()
+        val estudios = (0 until est.length()).map { est.getJSONObject(it).optString("Name", "") }.filter { it.isNotBlank() }
+        val tr = j.optJSONArray("RemoteTrailers") ?: JSONArray()
+        val trailers = (0 until tr.length()).map {
+            val t = tr.getJSONObject(it)
+            (t.optString("Name", "Tráiler").ifBlank { "Tráiler" }) to t.optString("Url", "")
+        }.filter { it.second.startsWith("http") }
+        Ficha(tag, reparto, direccion, estudios, trailers)
+    }.getOrDefault(Ficha())
+
+    // ---------------------------------------------------------------- plugin
+    /**
+     * Configuración que da el plugin en el servidor (si está instalado). De aquí sale si está
+     * activada la entrada por código: `{"codigo": true, "usuarioYClave": false}`.
+     */
+    suspend fun pluginConfig(): JSONObject? =
+        runCatching { JSONObject(call("GET", "/AuroraTv/Config")) }.getOrNull()
+            ?: runCatching { JSONObject(call("GET", "/SolusTv/AppConfig")) }.getOrNull()
+
+    /** Entrada por código: el plugin devuelve el usuario y el testigo del aparato autorizado. */
+    suspend fun loginConCodigo(codigo: String) {
+        val limpio = codigo.filter { it.isLetterOrDigit() }.uppercase()
+        val body = JSONObject()
+            .put("Code", limpio)
+            .put("DeviceId", prefs.deviceId)
+            .put("DeviceName", Build.MANUFACTURER + " " + Build.MODEL)
+            .toString()
+        val j = JSONObject(call("POST", "/AuroraTv/Login", body))
+        prefs.token = j.getString("AccessToken")
+        prefs.userId = j.getString("UserId")
+        prefs.userName = j.optString("UserName", "")
+    }
 }

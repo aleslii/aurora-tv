@@ -43,6 +43,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Search
@@ -134,6 +135,13 @@ fun openBook(ctx: Context, api: JellyfinApi, item: Item) {
     }
 }
 
+/** Un canal del plugin viene como «04 · AXN SD  ▶ Programa de ahora». */
+fun esCanal(i: Item): Boolean = i.type == "TvChannel" || i.name.contains("▶")
+
+fun nombreCanal(i: Item): String = i.name.substringBefore("▶").trim().trimEnd('·', ' ')
+
+fun programaDe(i: Item): String? = i.name.substringAfter("▶", "").trim().ifBlank { null }
+
 private fun subtitleOf(i: Item): String? = when (i.type) {
     "Episode" -> listOfNotNull(i.seriesName, i.parentIndexNumber?.let { s -> "T$s" + (i.indexNumber?.let { "E$it" } ?: "") }).joinToString(" • ")
     "TvChannel" -> i.channelNumber
@@ -210,13 +218,16 @@ fun ItemGrid(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit, forceW
         modifier = Modifier.fillMaxSize()
     ) {
         items(l, key = { it.id }) { i ->
-            val apaisadaFoto = wide && i.type != "Episode" && i.type != "TvChannel" && i.backdropTag != null
+            val canal = esCanal(i)
+            val apaisadaFoto = wide && !canal && i.type != "Episode" && i.backdropTag != null
             PosterCard(
-                title = i.name, subtitle = subtitleOf(i),
+                title = if (canal) nombreCanal(i) else i.name,
+                subtitle = if (canal) programaDe(i) else subtitleOf(i),
                 imageUrl = if (apaisadaFoto) api.imageUrl(i.id, i.backdropTag, "Backdrop", 400) else api.imageUrl(i.id, i.imageTag, height = 450),
                 width = posterWidth(wide), aspect = if (wide) 16f / 9f else 2f / 3f,
-                badge = when { i.isBrowsable -> "CARPETA"; i.played -> "VISTO"; else -> null },
+                badge = when { i.isBrowsable -> "CARPETA"; canal -> null; i.played -> "VISTO"; else -> null },
                 progress = progressOf(i),
+                entera = canal,
                 onClick = { onClick(i) }
             )
         }
@@ -281,48 +292,99 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    var codigo by remember { mutableStateOf("") }
+    // Modo de entrada: lo manda el plugin. Mientras no conteste, vale lo último que se supo.
+    var porCodigo by remember { mutableStateOf(prefs.entradaPorCodigo) }
+    var conClave by remember { mutableStateOf(prefs.usuarioYClave) }
+    var modoCodigo by remember { mutableStateOf(prefs.entradaPorCodigo) }
+    LaunchedEffect(Unit) {
+        val c = api.pluginConfig() ?: return@LaunchedEffect
+        porCodigo = c.optBoolean("codigo", false)
+        conClave = c.optBoolean("usuarioYClave", true)
+        prefs.entradaPorCodigo = porCodigo
+        prefs.usuarioYClave = conClave
+        if (porCodigo) modoCodigo = true
+        if (!conClave) modoCodigo = true
+    }
+
     val brand: @Composable (Modifier) -> Unit = { m ->
         Box(m.background(JfGradient), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                Text("AURA", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black)
-                Text("TV • Películas • Series • Libros", color = Color.White, fontSize = 16.sp)
-                Spacer(Modifier.height(20.dp))
+                Marca(grande = true)
+                Spacer(Modifier.height(6.dp))
+                Text("TV · Películas · Series · Libros", color = Color(0xE6FFFFFF), fontSize = 15.sp, letterSpacing = 1.sp)
+                Spacer(Modifier.height(22.dp))
+                CodigoQr(prefs.deviceCode, 132.dp)
+                Spacer(Modifier.height(10.dp))
                 Text("Código de este aparato", color = Color(0xCCFFFFFF), fontSize = 13.sp)
-                Text(prefs.deviceCode, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Black)
-                Text("Solo los aparatos autorizados para tu usuario pueden entrar", color = Color(0xCCFFFFFF), fontSize = 12.sp)
+                Text(prefs.deviceCode, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+            }
+        }
+    }
+    val entrar: (suspend () -> Unit) -> Unit = { accion ->
+        error = ""
+        busy = true
+        scope.launch {
+            try {
+                val url = server.trim().trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
+                api.ping(url)
+                prefs.server = url
+                accion()
+                onDone()
+            } catch (e: Exception) {
+                error = e.message ?: "No se ha podido conectar"
+            } finally {
+                busy = false
             }
         }
     }
     val form: @Composable (Modifier) -> Unit = { m ->
         Column(m.padding(28.dp), verticalArrangement = Arrangement.Center) {
             Text("Entrar", color = JfText, fontSize = 28.sp, fontWeight = FontWeight.Black)
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
+            // Elegir cómo entrar, solo mientras valgan las dos maneras
+            if (conClave && porCodigo) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SelectChip("Con código", modoCodigo, { modoCodigo = true })
+                    SelectChip("Usuario y contraseña", !modoCodigo, { modoCodigo = false })
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+            if (porCodigo && !conClave) {
+                Text(
+                    "Tu proveedor ha activado la entrada por código: el usuario y la contraseña ya no valen aquí.",
+                    color = JfBlue, fontSize = 14.sp, lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(14.dp))
+            }
             if (BuildConfig.DEFAULT_SERVER.isBlank()) {
                 OutlinedTextField(server, { server = it }, label = { Text("Servidor (ej. http://192.168.1.10:8096)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 Spacer(Modifier.height(10.dp))
             }
-            OutlinedTextField(user, { user = it }, label = { Text("Usuario") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(pass, { pass = it }, label = { Text("Contraseña") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(18.dp))
-            TvButton(if (busy) "Conectando…" else "Entrar", enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
-                error = ""
-                busy = true
-                scope.launch {
-                    try {
-                        val url = server.trim().trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
-                        api.ping(url)
-                        prefs.server = url
-                        api.login(user.trim(), pass)
-                        onDone()
-                    } catch (e: Exception) {
-                        error = e.message ?: "No se ha podido conectar"
-                    } finally {
-                        busy = false
-                    }
-                }
-            })
-            if (error.isNotBlank()) Text(error, color = Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 14.dp))
+            if (modoCodigo) {
+                OutlinedTextField(
+                    codigo, { codigo = it.uppercase() },
+                    label = { Text("Código") },
+                    placeholder = { Text("Ej.: 0C4-4A6") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "O enséñale a tu proveedor el QR de la izquierda para que autorice este aparato.",
+                    color = JfMuted, fontSize = 13.sp, lineHeight = 18.sp
+                )
+                Spacer(Modifier.height(16.dp))
+                TvButton(if (busy) "Entrando…" else "Entrar con el código", enabled = !busy && codigo.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(), onClick = { entrar { api.loginConCodigo(codigo) } })
+            } else {
+                OutlinedTextField(user, { user = it }, label = { Text("Usuario") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(pass, { pass = it }, label = { Text("Contraseña") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(18.dp))
+                TvButton(if (busy) "Conectando…" else "Entrar", enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                    onClick = { entrar { api.login(user.trim(), pass) } })
+            }
+            if (error.isNotBlank()) Text(error, color = Bad, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 14.dp))
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(JfBg)) {
@@ -341,6 +403,9 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
 }
 
 // ===================================================================== inicio (como la pantalla de inicio de Jellyfin)
+/** Marca interna de la fila de «Mis bibliotecas» dentro del orden del usuario. */
+private const val FILAS_BIBLIOTECAS = "\u0000bibliotecas"
+
 private data class HomeData(
     val hero: List<Item>,
     val views: List<Item>,
@@ -357,17 +422,31 @@ fun HomeTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
             val views = api.views().filter { it.collectionType != "livetv" && it.collectionType != "playlists" }
             val rows = ArrayList<Pair<String, List<Item>>>()
             coroutineScope {
+                // Las secciones y su orden son las que el usuario tiene puestas en Jellyfin
+                val secciones = async { api.homeSections() }
                 val resume = async { runCatching { api.resume() }.getOrDefault(emptyList()) }
                 val next = async { runCatching { api.nextUp() }.getOrDefault(emptyList()) }
                 val latest = views
                     .map { v -> async { v to runCatching { api.latestIn(v.id) }.getOrDefault(emptyList()) } }
-                resume.await().takeIf { it.isNotEmpty() }?.let { rows.add("Seguir viendo" to it) }
-                next.await().takeIf { it.isNotEmpty() }?.let { rows.add("Siguiente episodio" to it) }
-                latest.awaitAll().forEach { (v, l) -> if (l.isNotEmpty()) rows.add("Recién añadido en ${v.name}" to l) }
+                val resumeL = resume.await()
+                val nextL = next.await()
+                val latestL = latest.awaitAll()
+                val orden = secciones.await().ifEmpty { listOf("smalllibrarytiles", "resume", "nextup", "latestmedia") }
+                orden.forEach { seccion ->
+                    when (seccion) {
+                        "smalllibrarytiles", "librarytiles", "librarybuttons" -> rows.add(FILAS_BIBLIOTECAS to views)
+                        "resume" -> if (resumeL.isNotEmpty()) rows.add("Seguir viendo" to resumeL)
+                        "nextup" -> if (nextL.isNotEmpty()) rows.add("Siguiente episodio" to nextL)
+                        "latestmedia" -> latestL.forEach { (v, l) -> if (l.isNotEmpty()) rows.add("Recién añadido en ${v.name}" to l) }
+                        // «livetv», «resumeaudio» y «resumebook» no se usan en AURA
+                    }
+                }
+                // Si el usuario no tiene puesto «Mis bibliotecas», se enseñan igualmente al final
+                if (rows.none { it.first == FILAS_BIBLIOTECAS } && views.isNotEmpty()) rows.add(FILAS_BIBLIOTECAS to views)
             }
             val hero = rows.firstOrNull { it.first.startsWith("Recién") }?.second
                 ?.filter { it.backdropTag != null && (it.type == "Movie" || it.type == "Series") }?.take(6) ?: emptyList()
-            data = HomeData(hero, views, rows)
+            data = HomeData(hero, views, rows.filter { it.second.isNotEmpty() })
         } catch (e: Exception) {
             error = e.message ?: "Error"
         }
@@ -379,17 +458,18 @@ fun HomeTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
         d.views.isEmpty() && d.rows.isEmpty() -> Message("Tu usuario no tiene bibliotecas")
         else -> LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
             if (d.hero.isNotEmpty()) item { HeroBanner(api, d.hero, onOpen) }
-            if (d.views.isNotEmpty()) item {
-                SectionTitle("Mis bibliotecas")
-                LazyRow(contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(d.views, key = { it.id }) { v ->
-                        PosterCard(title = v.name, subtitle = null, imageUrl = api.imageUrl(v.id, v.imageTag, height = 360),
-                            width = posterWidth(true), aspect = 16f / 9f, onClick = { onOpen(v) })
-                    }
-                }
-            }
             items(d.rows) { (titulo, lista0) ->
                 val lista = lista0.distinctBy { it.id }
+                if (titulo == FILAS_BIBLIOTECAS) {
+                    SectionTitle("Mis bibliotecas")
+                    LazyRow(contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(lista, key = { it.id }) { v ->
+                            PosterCard(title = v.name, subtitle = null, imageUrl = api.imageUrl(v.id, v.imageTag, height = 360),
+                                width = posterWidth(true), aspect = 16f / 9f, onClick = { onOpen(v) })
+                        }
+                    }
+                    return@items
+                }
                 SectionTitle(titulo)
                 val wideRow = titulo == "Seguir viendo" || titulo == "Siguiente episodio" || lista.count { isWide(it) } * 2 > lista.size
                 LazyRow(contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -453,7 +533,16 @@ private fun HeroBanner(api: JellyfinApi, items: List<Item>, onOpen: (Item) -> Un
  * y «Todo» enseña todos los elementos seguidos.
  */
 @Composable
-fun Browser(api: JellyfinApi, root: Item, allTypes: String?, onOpen: (Item) -> Unit, onBack: (() -> Unit)? = null, headerExtra: @Composable () -> Unit = {}) {
+fun Browser(
+    api: JellyfinApi,
+    root: Item,
+    allTypes: String?,
+    onOpen: (Item) -> Unit,
+    onBack: (() -> Unit)? = null,
+    /** Orden y vista con los que se abre la biblioteca la primera vez. */
+    filtroInicial: Filtro = Filtro(),
+    headerExtra: @Composable () -> Unit = {}
+) {
     // La ruta de carpetas se guarda: si Android tiene que rehacer la pantalla (al volver del
     // reproductor, por ejemplo) se sigue dentro de la misma categoría y no se salta a Inicio.
     val path = rememberSaveable(
@@ -465,7 +554,7 @@ fun Browser(api: JellyfinApi, root: Item, allTypes: String?, onOpen: (Item) -> U
     val clave = current.id + if (todo && path.isEmpty()) ":todo" else ""
     var list by remember(clave) { mutableStateOf(Memoria.listas[clave]) }
     var error by remember(clave) { mutableStateOf("") }
-    val filtro = recordarFiltro(clave)
+    val filtro = recordarFiltro(clave, filtroInicial)
 
     BackHandler(enabled = path.isNotEmpty()) { path.removeAt(path.lastIndex) }
 
@@ -515,6 +604,8 @@ fun Browser(api: JellyfinApi, root: Item, allTypes: String?, onOpen: (Item) -> U
 /** Pestaña de un tipo de biblioteca (movies, tvshows, books). Si hay varias, se elige arriba. */
 @Composable
 fun LibraryTab(api: JellyfinApi, collectionType: String, allTypes: String, emptyMsg: String, onOpen: (Item) -> Unit) {
+    // Los libros se abren como en Jellyfin: lo último que entró, delante.
+    val inicial = if (collectionType == "books") Filtro(orden = Orden.ANADIDO, desc = true) else Filtro()
     var libs by remember { mutableStateOf<List<Item>?>(null) }
     var error by remember { mutableStateOf("") }
     var sel by rememberSaveable { mutableStateOf<String?>(null) }
@@ -535,7 +626,7 @@ fun LibraryTab(api: JellyfinApi, collectionType: String, allTypes: String, empty
         else -> {
             val root = l.firstOrNull { it.id == sel } ?: l.first()
             key(root.id) {
-                Browser(api, root, allTypes, onOpen, headerExtra = {
+                Browser(api, root, allTypes, onOpen, filtroInicial = inicial, headerExtra = {
                     if (l.size > 1) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(l, key = { it.id }) { v -> SelectChip(v.name, v.id == root.id, { sel = v.id }) }
                     }
@@ -583,7 +674,7 @@ suspend fun hayTv(api: JellyfinApi, prefs: Prefs): Boolean =
     runCatching { resolveTvLibrary(api, prefs).first != null || prefs.tvLibraryId == "ASK" }.getOrDefault(false)
 
 @Composable
-fun TvTab(api: JellyfinApi, prefs: Prefs, onProblem: (String) -> Unit) {
+fun TvTab(api: JellyfinApi, prefs: Prefs, onOpen: (Item) -> Unit) {
     var iptv by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     var lib by remember { mutableStateOf<Item?>(null) }
@@ -599,7 +690,7 @@ fun TvTab(api: JellyfinApi, prefs: Prefs, onProblem: (String) -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        BackHeader(if (iptv) "IPTV" else (lib?.name ?: "TV"), null) {
+        BackHeader(if (iptv) "IPTV" else "Canales por categoría", null) {
             // La lista IPTV propia solo se ofrece si hay una puesta en Ajustes
             if (prefs.m3uUrl.isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SelectChip("Canales", !iptv, { iptv = false })
@@ -616,7 +707,7 @@ fun TvTab(api: JellyfinApi, prefs: Prefs, onProblem: (String) -> Unit) {
                 Text("Sus carpetas se enseñarán como categorías de canales. Se puede cambiar luego en Ajustes.", color = JfMuted, fontSize = 14.sp)
                 LibraryChooser(views ?: emptyList(), null) { v -> prefs.tvLibraryId = v.id; reload++ }
             }
-            else -> key(l.id) { TvCategories(api, l, onProblem) }
+            else -> key(l.id) { TvCategories(api, l, onOpen) }
         }
     }
 }
@@ -629,11 +720,13 @@ private fun LibraryChooser(views: List<Item>, selectedId: String?, onPick: (Item
     }
 }
 
-/** Categorías = carpetas de la biblioteca de TV. Al pulsar un canal se reproduce directamente. */
+/**
+ * Categorías = carpetas de la biblioteca de canales. Van arriba en horizontal, y los canales
+ * debajo en tarjetas verticales con su logo entero. Al pulsar un canal NO se reproduce: se abre
+ * su ficha, con lo que están dando ahora y el botón de reproducir.
+ */
 @Composable
-private fun TvCategories(api: JellyfinApi, lib: Item, onProblem: (String) -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+private fun TvCategories(api: JellyfinApi, lib: Item, onOpen: (Item) -> Unit) {
     var cats by remember { mutableStateOf<List<Item>?>(null) }
     var sueltos by remember { mutableStateOf<List<Item>>(emptyList()) }
     var catId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -658,13 +751,13 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onProblem: (String) -> Uni
                 .getOrElse { error = it.message ?: "Error"; emptyList() }
         }
     }
-    val play: (Item) -> Unit = { i -> scope.launch { playItem(ctx, api, i, true, onProblem, live = true) } }
     val grid: @Composable () -> Unit = {
         val l = channels
         when {
             l == null -> Loading()
             l.isEmpty() -> Message("No hay canales en esta categoría")
-            else -> ItemGrid(api, l, play, forceWide = true, clave = cat?.id)
+            // Canales en vertical, tipo póster, con el logo entero dentro de la tarjeta
+            else -> ItemGrid(api, l, onOpen, forceWide = false, clave = cat?.id)
         }
     }
     val c = cats
@@ -672,20 +765,18 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onProblem: (String) -> Uni
         error.isNotBlank() -> Message(error, Bad)
         c == null -> Loading()
         c.isEmpty() -> grid()
-        LocalCompact.current -> Column(Modifier.fillMaxSize()) {
-            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        else -> Column(Modifier.fillMaxSize()) {
+            // Las categorías, en horizontal arriba, en cualquier pantalla
+            val estadoCats = remember(lib.id) { LazyListState(Memoria.scroll["cats:" + lib.id] ?: 0, 0) }
+            DisposableEffect(lib.id) { onDispose { Memoria.scroll["cats:" + lib.id] = estadoCats.firstVisibleItemIndex } }
+            LazyRow(
+                state = estadoCats,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 items(c, key = { it.id }) { k -> SelectChip(k.name, k.id == cat?.id, { catId = k.id }) }
             }
             grid()
-        }
-        else -> Row(Modifier.fillMaxSize()) {
-            LazyColumn(
-                Modifier.width(250.dp).fillMaxHeight().padding(start = 12.dp, bottom = 12.dp).clip(RoundedCornerShape(16.dp)).background(JfSurface),
-                contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                items(c, key = { it.id }) { k -> CategoryRow(k.name, k.childCount, k.id == cat?.id) { catId = k.id } }
-            }
-            Box(Modifier.weight(1f).fillMaxHeight()) { grid() }
         }
     }
 }
@@ -720,7 +811,9 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
     var ms by remember { mutableStateOf<MediaSource?>(null) }
     var check by remember { mutableStateOf<DeviceCaps.Result?>(null) }
     var fail by remember { mutableStateOf("") }
+    var ficha by remember { mutableStateOf(JellyfinApi.Ficha()) }
     val playFocus = remember { FocusRequester() }
+    val canal = esCanal(item)
     LaunchedEffect(item.id) {
         try {
             val m = api.playbackInfo(item.id)
@@ -730,29 +823,48 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
             fail = e.message ?: "No se ha podido leer el fichero"
         }
     }
+    LaunchedEffect(item.id) { if (!canal) ficha = api.ficha(item.id) }
     LaunchedEffect(Unit) { if (isTv) { delay(150); runCatching { playFocus.requestFocus() } } }
 
     val back = api.backdropUrl(item) ?: api.imageUrl(item.id, item.imageTag, height = 1080)
     val resume = item.resumeTicks > 0
 
     val info: @Composable () -> Unit = {
-        if (item.seriesName != null) Text(item.seriesName, color = JfBlue, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        Text(item.name, color = Color.White, fontSize = if (LocalCompact.current) 28.sp else 40.sp, fontWeight = FontWeight.Black,
-            lineHeight = if (LocalCompact.current) 32.sp else 44.sp)
+        if (canal) {
+            Text("EN DIRECTO", color = Bad, fontSize = 13.sp, fontWeight = FontWeight.Black)
+            Text(nombreCanal(item), color = Color.White, fontSize = if (LocalCompact.current) 28.sp else 40.sp, fontWeight = FontWeight.Black,
+                lineHeight = if (LocalCompact.current) 32.sp else 44.sp)
+            programaDe(item)?.let { prog ->
+                Spacer(Modifier.height(6.dp))
+                Text("Ahora: $prog", color = JfBlue, fontSize = 17.sp, fontWeight = FontWeight.Bold, lineHeight = 22.sp)
+            }
+        } else {
+            if (item.seriesName != null) Text(item.seriesName, color = JfBlue, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(item.name, color = Color.White, fontSize = if (LocalCompact.current) 28.sp else 40.sp, fontWeight = FontWeight.Black,
+                lineHeight = if (LocalCompact.current) 32.sp else 44.sp)
+            if (ficha.tagline.isNotBlank()) Text(ficha.tagline, color = JfMuted, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
+        }
         Spacer(Modifier.height(10.dp))
         Pills(listOfNotNull(
-            item.year?.toString(), item.officialRating,
+            if (canal) item.channelNumber?.let { "Canal $it" } else item.year?.toString(),
+            item.officialRating,
             item.communityRating?.let { "★ %.1f".format(it) },
-            item.runTimeTicks?.takeIf { it > 0 }?.let { t -> val m = t / 600_000_000; if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" },
+            item.runTimeTicks?.takeIf { it > 0 && !canal }?.let { t -> val m = t / 600_000_000; if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" },
             item.genres.take(3).joinToString(", ").ifBlank { null }
         ))
         Spacer(Modifier.height(18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TvButton(if (resume) "Continuar" else "Reproducir", icon = Icons.Rounded.PlayArrow,
+            TvButton(if (canal) "Ver el canal" else if (resume) "Continuar" else "Reproducir", icon = Icons.Rounded.PlayArrow,
                 modifier = Modifier.focusRequester(playFocus),
                 onClick = { scope.launch { playItem(ctx, api, item, false, onProblem) } })
-            if (resume) TvButton("Desde el principio", icon = Icons.Rounded.Replay, primary = false,
+            if (resume && !canal) TvButton("Desde el principio", icon = Icons.Rounded.Replay, primary = false,
                 onClick = { scope.launch { playItem(ctx, api, item, true, onProblem) } })
+            ficha.trailers.firstOrNull()?.let { (_, url) ->
+                TvButton("Tráiler", icon = Icons.Rounded.Movie, primary = false, onClick = {
+                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        .onFailure { Toast.makeText(ctx, "No hay ninguna app para abrir el tráiler.", Toast.LENGTH_SHORT).show() }
+                })
+            }
         }
         Spacer(Modifier.height(16.dp))
         val c = check
@@ -773,6 +885,23 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
             Spacer(Modifier.height(16.dp))
             Text(item.overview, color = JfText, fontSize = 15.sp, lineHeight = 21.sp)
         }
+        // Reparto, dirección y estudios (como la ficha de Jellyfin)
+        if (ficha.direccion.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            Text("Dirección: " + ficha.direccion.take(3).joinToString(", "), color = JfMuted, fontSize = 14.sp)
+        }
+        if (ficha.reparto.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text("Reparto: " + ficha.reparto.take(8).joinToString(", ") { it.first }, color = JfMuted, fontSize = 14.sp, lineHeight = 19.sp)
+        }
+        if (ficha.estudios.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(ficha.estudios.take(3).joinToString(", "), color = JfMuted, fontSize = 13.sp)
+        }
+        if (item.genres.size > 3) {
+            Spacer(Modifier.height(4.dp))
+            Text(item.genres.joinToString(", "), color = JfMuted, fontSize = 13.sp)
+        }
         Spacer(Modifier.height(30.dp))
     }
 
@@ -781,7 +910,11 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
             // Móvil / vertical: imagen arriba y datos debajo
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                    if (back != null) AsyncImage(back, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    if (back != null) AsyncImage(
+                        back, null,
+                        contentScale = if (canal) ContentScale.Fit else ContentScale.Crop,
+                        modifier = if (canal) Modifier.fillMaxSize().padding(28.dp) else Modifier.fillMaxSize()
+                    )
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x33101010), Color(0x00101010), JfBg))))
                     Box(Modifier.padding(12.dp)) { RoundIconButton(Icons.Rounded.ArrowBack, "Volver", onBack) }
                 }
@@ -789,7 +922,11 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
             }
         } else {
             // TV / tableta: imagen de fondo y datos a la izquierda
-            if (back != null) AsyncImage(back, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (back != null) AsyncImage(
+                back, null,
+                contentScale = if (canal) ContentScale.Fit else ContentScale.Crop,
+                modifier = if (canal) Modifier.fillMaxSize().padding(60.dp) else Modifier.fillMaxSize()
+            )
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF5101010), Color(0xD9101010), Color(0x33101010)))))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x00101010), Color(0x00101010), Color(0xCC101010)))))
             Column(Modifier.fillMaxHeight().fillMaxWidth(0.6f).verticalScroll(rememberScrollState()).padding(start = 40.dp, end = 20.dp, top = 16.dp)) {
@@ -967,42 +1104,76 @@ fun SearchTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsTab(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () -> Unit, onLogout: () -> Unit) {
-    var m3u by remember { mutableStateOf(prefs.m3uUrl) }
     var avisar by remember { mutableStateOf(prefs.avisarSinVpn) }
     var tvLib by remember { mutableStateOf(prefs.tvLibraryId) }
+    var audio by remember { mutableStateOf(prefs.audioIdioma) }
+    var subs by remember { mutableStateOf(prefs.subsIdioma) }
+    var subsSiempre by remember { mutableStateOf(prefs.subsSiempre) }
     var views by remember { mutableStateOf<List<Item>>(emptyList()) }
-    val ctx = LocalContext.current
-    LaunchedEffect(Unit) { views = runCatching { api.views() }.getOrDefault(emptyList()) }
+    var codigo by remember { mutableStateOf(prefs.entradaPorCodigo) }
+    LaunchedEffect(Unit) {
+        views = runCatching { api.views() }.getOrDefault(emptyList())
+        api.pluginConfig()?.let { c ->
+            codigo = c.optBoolean("codigo", prefs.entradaPorCodigo)
+            prefs.entradaPorCodigo = codigo
+            prefs.usuarioYClave = c.optBoolean("usuarioYClave", true)
+        }
+    }
     val card = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(JfSurface).padding(18.dp)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Ajustes", color = JfText, fontSize = 26.sp, fontWeight = FontWeight.Black)
         Column(card, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Usuario: ${prefs.userName}", color = JfText, fontWeight = FontWeight.Bold)
-            Text("Servidor: ${prefs.server}", color = JfMuted)
+            Text("Servidor: ${prefs.server}", color = JfMuted, fontSize = 13.sp)
             Text("Código de este aparato: ${prefs.deviceCode}", color = JfText, fontWeight = FontWeight.Bold)
-            Text("Identificador completo: ${prefs.deviceId}", color = JfMuted, fontSize = 12.sp)
             Text("Versión ${BuildConfig.VERSION_NAME}", color = JfMuted, fontSize = 12.sp)
         }
         Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Chip(if (vpn) "🛡 VPN activa" else "⚠ Sin VPN", if (vpn) Ok else Bad)
+                Chip(if (vpn) "VPN activa" else "Sin VPN", if (vpn) Ok else Bad)
                 Spacer(Modifier.width(12.dp))
-                Text("Avisar al abrir si no hay VPN", color = JfText, modifier = Modifier.weight(1f))
+                Text("Avisar al abrir si no hay VPN", color = JfText, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 Switch(checked = avisar, onCheckedChange = { avisar = it; prefs.avisarSinVpn = it })
             }
         }
+        // Audio y subtítulos: lo que elegirá solo el reproductor cuando el canal o la película
+        // traiga varias pistas.
         Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Biblioteca de «TV en directo»", color = JfText, fontWeight = FontWeight.Bold)
+            Text("Audio y subtítulos", color = JfText, fontWeight = FontWeight.Bold)
+            Text("Idioma del audio", color = JfMuted, fontSize = 13.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                IDIOMAS.forEach { (cod, nombre) ->
+                    SelectChip(nombre, audio == cod, { audio = cod; prefs.audioIdioma = cod })
+                }
+            }
+            Text("Idioma de los subtítulos", color = JfMuted, fontSize = 13.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                IDIOMAS.forEach { (cod, nombre) ->
+                    SelectChip(nombre, subs == cod, { subs = cod; prefs.subsIdioma = cod })
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Poner subtítulos siempre que los haya", color = JfText, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Switch(checked = subsSiempre, onCheckedChange = { subsSiempre = it; prefs.subsSiempre = it })
+            }
+        }
+        Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Biblioteca de canales", color = JfText, fontWeight = FontWeight.Bold)
             Text("Sus carpetas se enseñan como categorías de canales.", color = JfMuted, fontSize = 13.sp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SelectChip("Detectar sola", tvLib.isBlank(), { tvLib = ""; prefs.tvLibraryId = "" })
                 views.forEach { v -> SelectChip(v.name, v.id == tvLib, { tvLib = v.id; prefs.tvLibraryId = v.id }) }
             }
         }
-        Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Lista IPTV", color = JfText, fontWeight = FontWeight.Bold)
-            OutlinedTextField(m3u, { m3u = it }, label = { Text("URL M3U o get.php de Xtream con type=m3u_plus") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-            TvButton("Guardar lista IPTV", onClick = { prefs.m3uUrl = m3u; Toast.makeText(ctx, "Lista guardada", Toast.LENGTH_SHORT).show() })
+        Column(card, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Entrada por código", color = JfText, fontWeight = FontWeight.Bold)
+            Text(
+                if (codigo) "Tu proveedor la tiene activada: se entra solo con el código, el usuario y la contraseña ya no valen."
+                else "Cuando tu proveedor la active, se entrará con un código (o con su QR) en vez de usuario y contraseña.",
+                color = JfMuted, fontSize = 13.sp
+            )
+            CodigoQr(prefs.deviceCode, 128.dp)
+            Text("Este es el código de este aparato: ${prefs.deviceCode}", color = JfText, fontSize = 13.sp)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TvButton("Buscar actualización", primary = false, onClick = onCheckUpdates)
@@ -1011,3 +1182,9 @@ fun SettingsTab(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: ()
         Spacer(Modifier.height(20.dp))
     }
 }
+
+/** Los idiomas que se pueden elegir para el audio y los subtítulos. */
+private val IDIOMAS = listOf(
+    "spa" to "Español", "eng" to "Inglés", "cat" to "Catalán",
+    "glg" to "Gallego", "eus" to "Euskera", "fra" to "Francés", "por" to "Portugués"
+)
