@@ -84,7 +84,7 @@ class PlayerActivity : ComponentActivity() {
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
             .setEnableDecoderFallback(true)
         val http = DefaultHttpDataSource.Factory()
-            .setUserAgent("AuroraTV/${BuildConfig.VERSION_NAME}")
+            .setUserAgent("AURA/${BuildConfig.VERSION_NAME}")
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(30000)

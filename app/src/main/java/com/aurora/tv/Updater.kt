@@ -48,7 +48,7 @@ object Updater {
     suspend fun download(context: Context, u: Update, progress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val out = File(dir, "aurora-tv-${u.versionCode}.apk")
+        val out = File(dir, "aura-${u.versionCode}.apk")
         var url = URL(u.apkUrl)
         var conn = url.openConnection() as HttpURLConnection
         conn.instanceFollowRedirects = true

@@ -24,7 +24,7 @@ class JellyfinApi(private val prefs: Prefs) {
 
     private fun authHeader(): String {
         val dev = (Build.MANUFACTURER + " " + Build.MODEL).replace("\"", "")
-        val base = "MediaBrowser Client=\"Aurora TV\", Device=\"$dev\", DeviceId=\"${prefs.deviceId}\", Version=\"${BuildConfig.VERSION_NAME}\""
+        val base = "MediaBrowser Client=\"AURA\", Device=\"$dev\", DeviceId=\"${prefs.deviceId}\", Version=\"${BuildConfig.VERSION_NAME}\""
         return if (token.isNotBlank()) "$base, Token=\"$token\"" else base
     }
 
@@ -111,8 +111,10 @@ class JellyfinApi(private val prefs: Prefs) {
             channelNumber = o.optString("ChannelNumber", "").ifBlank { null },
             container = o.optString("Container", "").ifBlank { null },
             genres = if (genres != null) (0 until genres.length()).map { genres.optString(it) } else emptyList(),
+            dateCreated = o.optString("DateCreated", "").ifBlank { null },
             resumeTicks = ud?.optLong("PlaybackPositionTicks", 0L) ?: 0L,
             played = ud?.optBoolean("Played", false) ?: false,
+            favorite = ud?.optBoolean("IsFavorite", false) ?: false,
             collectionType = o.optString("CollectionType", "").ifBlank { null },
             isFolder = o.optBoolean("IsFolder", false),
             childCount = if (o.has("ChildCount")) o.optInt("ChildCount") else null,
@@ -126,7 +128,7 @@ class JellyfinApi(private val prefs: Prefs) {
         return (0 until arr.length()).map { parseItem(arr.getJSONObject(it)) }
     }
 
-    private val fields = "Overview,Genres,ProductionYear,OfficialRating,CommunityRating,RunTimeTicks,Container,PrimaryImageAspectRatio,ChildCount"
+    private val fields = "Overview,Genres,ProductionYear,OfficialRating,CommunityRating,RunTimeTicks,Container,PrimaryImageAspectRatio,ChildCount,DateCreated"
 
     suspend fun items(types: String, sort: String = "SortName", order: String = "Ascending", limit: Int = 300, search: String? = null): List<Item> {
         var q = "/Users/$userId/Items?Recursive=true&IncludeItemTypes=$types&SortBy=$sort&SortOrder=$order&Limit=$limit&Fields=$fields&ImageTypeLimit=1&EnableTotalRecordCount=false"
@@ -189,7 +191,7 @@ class JellyfinApi(private val prefs: Prefs) {
      */
     suspend fun playbackInfo(itemId: String): MediaSource {
         val profile = JSONObject()
-            .put("Name", "Aurora TV - solo directo")
+            .put("Name", "AURA - solo directo")
             .put("MaxStreamingBitrate", 1_000_000_000)
             .put("MaxStaticBitrate", 1_000_000_000)
             .put("DirectPlayProfiles", JSONArray().put(JSONObject().put("Type", "Video")).put(JSONObject().put("Type", "Audio")))
@@ -267,6 +269,6 @@ class JellyfinApi(private val prefs: Prefs) {
     }
 
     // ---------------------------------------------------------------- plugin (más adelante)
-    /** Configuración que dará el plugin de Aurora en el servidor (si está instalado). */
+    /** Configuración que dará el plugin de AURA en el servidor (si está instalado). */
     suspend fun pluginConfig(): JSONObject? = runCatching { JSONObject(call("GET", "/AuroraTv/Config")) }.getOrNull()
 }

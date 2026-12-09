@@ -13,7 +13,7 @@ object M3u {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 15000
         conn.readTimeout = 60000
-        conn.setRequestProperty("User-Agent", "AuroraTV")
+        conn.setRequestProperty("User-Agent", "AURA")
         try {
             parse(conn.inputStream.bufferedReader().use { it.readText() })
         } finally {

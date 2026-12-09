@@ -47,6 +47,10 @@ import kotlinx.coroutines.delay
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -82,6 +86,7 @@ import com.aurora.tv.ui.AuroraTheme
 import com.aurora.tv.ui.Bad
 import com.aurora.tv.ui.DetailScreen
 import com.aurora.tv.ui.HomeTab
+import com.aurora.tv.ui.hayTv
 import com.aurora.tv.ui.JfBg
 import com.aurora.tv.ui.JfGradient
 import com.aurora.tv.ui.LoginScreen
@@ -164,7 +169,7 @@ fun App() {
                 TextButton(enabled = downloading < 0, onClick = click@{
                     if (!Updater.canInstall(ctx)) {
                         AlertDialog.Builder(ctx).setTitle("Permiso necesario")
-                            .setMessage("Para instalar la actualización, permite a Aurora TV «instalar aplicaciones desconocidas» y vuelve a pulsar Actualizar.")
+                            .setMessage("Para instalar la actualización, permite a AURA «instalar aplicaciones desconocidas» y vuelve a pulsar Actualizar.")
                             .setPositiveButton("Abrir ajustes") { _, _ -> Updater.openInstallPermission(ctx) }
                             .setNegativeButton("Cancelar", null).show()
                         return@click
@@ -200,6 +205,9 @@ enum class Dest(val label: String, val icon: ImageVector) {
 
 private val PRINCIPALES = listOf(Dest.INICIO, Dest.TV, Dest.PELICULAS, Dest.SERIES, Dest.LIBROS)
 
+/** Secciones del menú. Si el servidor no tiene biblioteca de canales, TV no se enseña. */
+private fun principales(hayCanales: Boolean) = if (hayCanales) PRINCIPALES else PRINCIPALES - Dest.TV
+
 /** Android TV, Google TV o Fire TV (se maneja con mando). */
 fun esTele(ctx: Context): Boolean {
     val ui = ctx.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
@@ -220,16 +228,25 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val isTv = remember { esTele(ctx) }
-    var dest by remember { mutableStateOf(Dest.INICIO) }
-    val stack = remember { mutableStateListOf<Item>() }
+    // Dónde se estaba y por qué carpetas se había entrado: se guarda, así al volver del
+    // reproductor (o si Android rehace la pantalla) se vuelve al mismo sitio y no a Inicio.
+    var destName by rememberSaveable { mutableStateOf(Dest.INICIO.name) }
+    val dest = Dest.valueOf(destName)
+    val stack = rememberSaveable(
+        saver = listSaver<SnapshotStateList<Item>, Item>(save = { it.toList() }, restore = { it.toMutableStateList() })
+    ) { mutableStateListOf<Item>() }
+    var hayCanales by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        hayCanales = hayTv(api, prefs)
+        if (!hayCanales && destName == Dest.TV.name) destName = Dest.INICIO.name
+    }
     var problem by remember { mutableStateOf("") }
     val showProblem: (String) -> Unit = { problem = it }
     val pop: () -> Unit = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
-    val go: (Dest) -> Unit = { d -> stack.clear(); dest = d }
+    val go: (Dest) -> Unit = { d -> stack.clear(); destName = d.name }
 
     val open: (Item) -> Unit = { i ->
         when {
-            i.collectionType == "livetv" -> go(Dest.TV)
             i.type == "TvChannel" -> scope.launch { playItem(ctx, api, i, true, showProblem, live = true) }
             i.type == "Book" -> openBook(ctx, api, i)
             i.type == "Season" -> {}
@@ -238,7 +255,7 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
     }
 
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
-    BackHandler(enabled = stack.isEmpty() && dest != Dest.INICIO) { dest = Dest.INICIO }
+    BackHandler(enabled = stack.isEmpty() && dest != Dest.INICIO) { destName = Dest.INICIO.name }
 
     val content: @Composable () -> Unit = {
         val top = stack.lastOrNull()
@@ -271,12 +288,12 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
                 Column(Modifier.fillMaxSize()) {
                     if (stack.isEmpty()) TopBar(vpn, onSearch = { go(Dest.BUSCAR) }, onSettings = { go(Dest.AJUSTES) })
                     Box(Modifier.weight(1f).fillMaxWidth()) { content() }
-                    BottomBar(dest.takeIf { it in PRINCIPALES }, onSelect = go)
+                    BottomBar(dest.takeIf { it in PRINCIPALES }, principales(hayCanales), onSelect = go)
                 }
             } else {
                 // TV y tabletas: menú lateral como Google TV
                 Row(Modifier.fillMaxSize()) {
-                    SideRail(dest, stack.isEmpty(), vpn, isTv, onSelect = go)
+                    SideRail(dest, stack.isEmpty(), vpn, isTv, principales(hayCanales), onSelect = go)
                     Box(Modifier.weight(1f).fillMaxHeight()) { content() }
                 }
             }
@@ -293,7 +310,7 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
     }
 }
 
-/** Marca de Aurora: cuadrado con el degradado de Jellyfin y un triángulo de reproducir. */
+/** Marca de AURA: cuadrado con el degradado de Jellyfin y un triángulo de reproducir. */
 @Composable
 private fun LogoMark(size: Dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(size / 3.5f)).background(JfGradient), contentAlignment = Alignment.Center) {
@@ -324,7 +341,7 @@ private fun TopBar(vpn: Boolean, onSearch: () -> Unit, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         LogoMark(30.dp)
         Spacer(Modifier.width(10.dp))
-        Text("Aurora", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Black)
+        Text("AURA", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Black)
         Spacer(Modifier.weight(1f))
         VpnBadge(vpn, onSettings)
         Spacer(Modifier.width(6.dp))
@@ -335,12 +352,12 @@ private fun TopBar(vpn: Boolean, onSearch: () -> Unit, onSettings: () -> Unit) {
 }
 
 @Composable
-private fun BottomBar(selected: Dest?, onSelect: (Dest) -> Unit) {
+private fun BottomBar(selected: Dest?, secciones: List<Dest>, onSelect: (Dest) -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(Color(0xFF181818)).padding(top = 6.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
-        PRINCIPALES.forEach { d ->
+        secciones.forEach { d ->
             val sel = d == selected
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onSelect(d) }.padding(vertical = 4.dp),
@@ -359,7 +376,7 @@ private fun BottomBar(selected: Dest?, onSelect: (Dest) -> Unit) {
 }
 
 @Composable
-private fun SideRail(dest: Dest, home: Boolean, vpn: Boolean, isTv: Boolean, onSelect: (Dest) -> Unit) {
+private fun SideRail(dest: Dest, home: Boolean, vpn: Boolean, isTv: Boolean, secciones: List<Dest>, onSelect: (Dest) -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (isTv) { delay(250); runCatching { first.requestFocus() } } }
     Column(
@@ -371,7 +388,7 @@ private fun SideRail(dest: Dest, home: Boolean, vpn: Boolean, isTv: Boolean, onS
         Spacer(Modifier.height(8.dp))
         VpnBadge(vpn) { onSelect(Dest.AJUSTES) }
         Spacer(Modifier.height(10.dp))
-        Dest.values().forEach { d ->
+        (secciones + Dest.BUSCAR + Dest.AJUSTES).forEach { d ->
             RailItem(d, selected = d == dest && home, modifier = if (d == dest) Modifier.focusRequester(first) else Modifier) { onSelect(d) }
         }
     }

@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -49,6 +51,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -57,6 +60,10 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -174,26 +181,92 @@ fun BackHeader(title: String, onBack: (() -> Unit)?, trailing: @Composable () ->
     }
 }
 
-/** Rejilla de elementos: decide sola si las tarjetas son verticales o apaisadas. */
+/**
+ * Rejilla de elementos: decide sola si las tarjetas son verticales o apaisadas.
+ * Con `clave` se recuerda por dónde iba la rejilla, para volver al mismo sitio.
+ */
 @Composable
-fun ItemGrid(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit, forceWide: Boolean? = null) {
-    val wide = forceWide ?: (list.count { isWide(it) } * 2 > list.size)
+fun ItemGrid(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit, forceWide: Boolean? = null, clave: String? = null, mirada: Mirada? = null) {
+    val l = remember(list) { list.distinctBy { it.id } }
+    if (mirada == Mirada.LISTA) {
+        ItemList(api, l, onClick, clave)
+        return
+    }
+    val wide = when (mirada) {
+        Mirada.APAISADA -> true
+        Mirada.POSTER -> false
+        else -> forceWide ?: (l.count { isWide(it) } * 2 > l.size)
+    }
+    val estado = remember(clave) { LazyGridState(if (clave != null) Memoria.scroll[clave] ?: 0 else 0, 0) }
+    if (clave != null) DisposableEffect(clave) {
+        onDispose { Memoria.scroll[clave] = estado.firstVisibleItemIndex }
+    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(posterWidth(wide)),
+        state = estado,
         contentPadding = PaddingValues(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(list.distinctBy { it.id }, key = { it.id }) { i ->
+        items(l, key = { it.id }) { i ->
+            val apaisadaFoto = wide && i.type != "Episode" && i.type != "TvChannel" && i.backdropTag != null
             PosterCard(
                 title = i.name, subtitle = subtitleOf(i),
-                imageUrl = api.imageUrl(i.id, i.imageTag, height = 450),
+                imageUrl = if (apaisadaFoto) api.imageUrl(i.id, i.backdropTag, "Backdrop", 400) else api.imageUrl(i.id, i.imageTag, height = 450),
                 width = posterWidth(wide), aspect = if (wide) 16f / 9f else 2f / 3f,
                 badge = when { i.isBrowsable -> "CARPETA"; i.played -> "VISTO"; else -> null },
                 progress = progressOf(i),
                 onClick = { onClick(i) }
             )
+        }
+    }
+}
+
+/** Vista en lista: una fila por elemento, con la ficha resumida. Cabe mucho más en pantalla. */
+@Composable
+private fun ItemList(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit, clave: String?) {
+    val estado = remember(clave) { LazyListState(if (clave != null) Memoria.scroll[clave] ?: 0 else 0, 0) }
+    if (clave != null) DisposableEffect(clave) {
+        onDispose { Memoria.scroll[clave] = estado.firstVisibleItemIndex }
+    }
+    LazyColumn(state = estado, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(list, key = { it.id }) { i ->
+            var focused by remember { mutableStateOf(false) }
+            val shape = RoundedCornerShape(12.dp)
+            Row(
+                Modifier.fillMaxWidth().clip(shape)
+                    .background(if (focused) JfSurface2 else JfSurface)
+                    .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
+                    .clickable { onClick(i) }
+                    .padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (i.isBrowsable && i.imageTag == null) {
+                    Box(Modifier.size(54.dp, 76.dp).clip(RoundedCornerShape(8.dp)).background(JfSurface2), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Folder, null, tint = JfMuted)
+                    }
+                } else {
+                    AsyncImage(
+                        api.imageUrl(i.id, i.imageTag, height = 200), null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(54.dp, 76.dp).clip(RoundedCornerShape(8.dp)).background(JfSurface2)
+                    )
+                }
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(i.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val meta = listOfNotNull(
+                        subtitleOf(i),
+                        i.officialRating,
+                        i.communityRating?.let { "★ %.1f".format(it) },
+                        i.runTimeTicks?.let { "${it / 600_000_000} min" },
+                        i.genres.firstOrNull()
+                    ).joinToString("  •  ")
+                    if (meta.isNotBlank()) Text(meta, color = JfMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (i.overview.isNotBlank()) Text(i.overview, color = JfText, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (i.played) Chip("VISTO", Ok)
+            }
         }
     }
 }
@@ -211,7 +284,7 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
     val brand: @Composable (Modifier) -> Unit = { m ->
         Box(m.background(JfGradient), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                Text("Aurora", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black)
+                Text("AURA", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black)
                 Text("TV • Películas • Series • Libros", color = Color.White, fontSize = 16.sp)
                 Spacer(Modifier.height(20.dp))
                 Text("Código de este aparato", color = Color(0xCCFFFFFF), fontSize = 13.sp)
@@ -280,12 +353,13 @@ fun HomeTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
     var error by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         try {
-            val views = api.views()
+            // El Live TV de Jellyfin no se usa: no sale ni en «Mis bibliotecas»
+            val views = api.views().filter { it.collectionType != "livetv" && it.collectionType != "playlists" }
             val rows = ArrayList<Pair<String, List<Item>>>()
             coroutineScope {
                 val resume = async { runCatching { api.resume() }.getOrDefault(emptyList()) }
                 val next = async { runCatching { api.nextUp() }.getOrDefault(emptyList()) }
-                val latest = views.filter { it.collectionType != "playlists" && it.collectionType != "livetv" }
+                val latest = views
                     .map { v -> async { v to runCatching { api.latestIn(v.id) }.getOrDefault(emptyList()) } }
                 resume.await().takeIf { it.isNotEmpty() }?.let { rows.add("Seguir viendo" to it) }
                 next.await().takeIf { it.isNotEmpty() }?.let { rows.add("Siguiente episodio" to it) }
@@ -380,21 +454,29 @@ private fun HeroBanner(api: JellyfinApi, items: List<Item>, onOpen: (Item) -> Un
  */
 @Composable
 fun Browser(api: JellyfinApi, root: Item, allTypes: String?, onOpen: (Item) -> Unit, onBack: (() -> Unit)? = null, headerExtra: @Composable () -> Unit = {}) {
-    val path = remember(root.id) { mutableStateListOf<Item>() }
-    var todo by remember(root.id) { mutableStateOf(false) }
+    // La ruta de carpetas se guarda: si Android tiene que rehacer la pantalla (al volver del
+    // reproductor, por ejemplo) se sigue dentro de la misma categoría y no se salta a Inicio.
+    val path = rememberSaveable(
+        root.id,
+        saver = listSaver<SnapshotStateList<Item>, Item>(save = { it.toList() }, restore = { it.toMutableStateList() })
+    ) { mutableStateListOf<Item>() }
+    var todo by rememberSaveable(root.id) { mutableStateOf(false) }
     val current = path.lastOrNull() ?: root
-    var list by remember { mutableStateOf<List<Item>?>(null) }
-    var error by remember { mutableStateOf("") }
+    val clave = current.id + if (todo && path.isEmpty()) ":todo" else ""
+    var list by remember(clave) { mutableStateOf(Memoria.listas[clave]) }
+    var error by remember(clave) { mutableStateOf("") }
+    val filtro = recordarFiltro(clave)
 
     BackHandler(enabled = path.isNotEmpty()) { path.removeAt(path.lastIndex) }
 
-    LaunchedEffect(current.id, todo) {
-        list = null
+    LaunchedEffect(clave) {
+        if (Memoria.listas[clave] != null) return@LaunchedEffect
         error = ""
         try {
             var l = if (todo && path.isEmpty()) api.descendants(root.id, allTypes) else api.children(current.id)
             // Biblioteca sin estructura de carpetas: se enseña todo directamente
             if (l.isEmpty() && path.isEmpty() && !todo) l = api.descendants(root.id, allTypes)
+            Memoria.listas[clave] = l
             list = l
         } catch (e: Exception) {
             error = e.message ?: "Error"
@@ -416,7 +498,16 @@ fun Browser(api: JellyfinApi, root: Item, allTypes: String?, onOpen: (Item) -> U
             error.isNotBlank() -> Message(error, Bad)
             l == null -> Loading()
             l.isEmpty() -> Message("Esta carpeta está vacía")
-            else -> ItemGrid(api, l, onClick = { i -> if (i.isBrowsable) path.add(i) else onOpen(i) })
+            else -> {
+                // Los filtros solo salen si hay algo que filtrar (no en una lista de solo carpetas)
+                if (l.any { !it.isBrowsable }) BarraFiltros(l, filtro.value) { filtro.value = it }
+                val vista = aplicar(l, filtro.value)
+                if (vista.isEmpty()) Message("Ningún elemento con estos filtros")
+                else ItemGrid(
+                    api, vista, clave = clave, mirada = filtro.value.mirada,
+                    onClick = { i -> if (i.isBrowsable) path.add(i) else onOpen(i) }
+                )
+            }
         }
     }
 }
@@ -426,12 +517,12 @@ fun Browser(api: JellyfinApi, root: Item, allTypes: String?, onOpen: (Item) -> U
 fun LibraryTab(api: JellyfinApi, collectionType: String, allTypes: String, emptyMsg: String, onOpen: (Item) -> Unit) {
     var libs by remember { mutableStateOf<List<Item>?>(null) }
     var error by remember { mutableStateOf("") }
-    var sel by remember { mutableStateOf<String?>(null) }
+    var sel by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(collectionType) {
         try {
             val l = api.views().filter { it.collectionType == collectionType }
             libs = l
-            sel = l.firstOrNull()?.id
+            if (l.none { it.id == sel }) sel = l.firstOrNull()?.id
         } catch (e: Exception) {
             error = e.message ?: "Error"
         }
@@ -474,20 +565,25 @@ fun GridTab(api: JellyfinApi, load: suspend () -> List<Item>, wide: Boolean? = n
 // ===================================================================== TV en directo (categorías de la biblioteca de TV + IPTV)
 private val TV_NAME = Regex("(?i)(^|[^a-z])(tv|canal|canales|directo|iptv|televisi[oó]n)([^a-z]|$)")
 
+/**
+ * Busca la biblioteca de canales. NO se usa el Live TV de Jellyfin: los canales son una
+ * biblioteca normal con sus carpetas, y esas carpetas son las categorías.
+ */
 private suspend fun resolveTvLibrary(api: JellyfinApi, prefs: Prefs): Pair<Item?, List<Item>> {
-    val views = api.views()
+    val views = api.views().filter { it.collectionType != "livetv" && it.collectionType != "playlists" }
     val saved = prefs.tvLibraryId
     if (saved == "ASK") return null to views
     if (saved.isNotBlank()) views.firstOrNull { it.id == saved }?.let { return it to views }
     val auto = views.firstOrNull { TV_NAME.containsMatchIn(it.name) && it.collectionType != "tvshows" && it.collectionType != "movies" }
-        ?: views.firstOrNull { it.collectionType == "livetv" }
     return auto to views
 }
 
+/** ¿Hay biblioteca de canales? Si no la hay, la pestaña de TV no se enseña. */
+suspend fun hayTv(api: JellyfinApi, prefs: Prefs): Boolean =
+    runCatching { resolveTvLibrary(api, prefs).first != null || prefs.tvLibraryId == "ASK" }.getOrDefault(false)
+
 @Composable
 fun TvTab(api: JellyfinApi, prefs: Prefs, onProblem: (String) -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var iptv by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     var lib by remember { mutableStateOf<Item?>(null) }
@@ -503,8 +599,9 @@ fun TvTab(api: JellyfinApi, prefs: Prefs, onProblem: (String) -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        BackHeader(if (iptv) "IPTV" else (lib?.name ?: "TV en directo"), null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        BackHeader(if (iptv) "IPTV" else (lib?.name ?: "TV"), null) {
+            // La lista IPTV propia solo se ofrece si hay una puesta en Ajustes
+            if (prefs.m3uUrl.isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SelectChip("Canales", !iptv, { iptv = false })
                 SelectChip("IPTV", iptv, { iptv = true })
             }
@@ -515,12 +612,9 @@ fun TvTab(api: JellyfinApi, prefs: Prefs, onProblem: (String) -> Unit) {
             error.isNotBlank() -> Message(error, Bad)
             views == null -> Loading()
             l == null -> Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("¿Cuál de tus bibliotecas es la de TV?", color = JfText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("¿Cuál de tus bibliotecas es la de canales?", color = JfText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text("Sus carpetas se enseñarán como categorías de canales. Se puede cambiar luego en Ajustes.", color = JfMuted, fontSize = 14.sp)
                 LibraryChooser(views ?: emptyList(), null) { v -> prefs.tvLibraryId = v.id; reload++ }
-            }
-            l.collectionType == "livetv" -> GridTab(api, { api.liveChannels() }, wide = true, empty = "No hay canales") { ch ->
-                scope.launch { playItem(ctx, api, ch, true, onProblem, live = true) }
             }
             else -> key(l.id) { TvCategories(api, l, onProblem) }
         }
@@ -542,24 +636,27 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onProblem: (String) -> Uni
     val scope = rememberCoroutineScope()
     var cats by remember { mutableStateOf<List<Item>?>(null) }
     var sueltos by remember { mutableStateOf<List<Item>>(emptyList()) }
-    var cat by remember { mutableStateOf<Item?>(null) }
+    var catId by rememberSaveable { mutableStateOf<String?>(null) }
     var channels by remember { mutableStateOf<List<Item>?>(null) }
     var error by remember { mutableStateOf("") }
+    val cat = cats?.firstOrNull { it.id == catId } ?: cats?.firstOrNull()
     LaunchedEffect(lib.id) {
         try {
-            val ch = api.children(lib.id)
+            val ch = Memoria.listas["tv:" + lib.id] ?: api.children(lib.id).also { Memoria.listas["tv:" + lib.id] = it }
             cats = ch.filter { it.isBrowsable }
             sueltos = ch.filter { !it.isBrowsable }
-            cat = cats?.firstOrNull()
-            if (cat == null) channels = sueltos
+            if (ch.none { it.isBrowsable }) channels = sueltos
         } catch (e: Exception) {
             error = e.message ?: "Error"
         }
     }
     LaunchedEffect(cat?.id) {
         val c = cat ?: return@LaunchedEffect
-        channels = null
-        channels = runCatching { api.descendants(c.id) }.getOrElse { error = it.message ?: "Error"; emptyList() }
+        channels = Memoria.listas[c.id]
+        if (channels == null) {
+            channels = runCatching { api.descendants(c.id).also { Memoria.listas[c.id] = it } }
+                .getOrElse { error = it.message ?: "Error"; emptyList() }
+        }
     }
     val play: (Item) -> Unit = { i -> scope.launch { playItem(ctx, api, i, true, onProblem, live = true) } }
     val grid: @Composable () -> Unit = {
@@ -567,7 +664,7 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onProblem: (String) -> Uni
         when {
             l == null -> Loading()
             l.isEmpty() -> Message("No hay canales en esta categoría")
-            else -> ItemGrid(api, l, play, forceWide = true)
+            else -> ItemGrid(api, l, play, forceWide = true, clave = cat?.id)
         }
     }
     val c = cats
@@ -577,7 +674,7 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onProblem: (String) -> Uni
         c.isEmpty() -> grid()
         LocalCompact.current -> Column(Modifier.fillMaxSize()) {
             LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(c, key = { it.id }) { k -> SelectChip(k.name, k.id == cat?.id, { cat = k }) }
+                items(c, key = { it.id }) { k -> SelectChip(k.name, k.id == cat?.id, { catId = k.id }) }
             }
             grid()
         }
@@ -586,7 +683,7 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onProblem: (String) -> Uni
                 Modifier.width(250.dp).fillMaxHeight().padding(start = 12.dp, bottom = 12.dp).clip(RoundedCornerShape(16.dp)).background(JfSurface),
                 contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                items(c, key = { it.id }) { k -> CategoryRow(k.name, k.childCount, k.id == cat?.id) { cat = k } }
+                items(c, key = { it.id }) { k -> CategoryRow(k.name, k.childCount, k.id == cat?.id) { catId = k.id } }
             }
             Box(Modifier.weight(1f).fillMaxHeight()) { grid() }
         }

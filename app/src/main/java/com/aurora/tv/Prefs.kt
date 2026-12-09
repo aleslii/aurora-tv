@@ -35,7 +35,7 @@ class Prefs(context: Context) {
         get() {
             var id = p.getString("deviceId", null)
             if (id.isNullOrBlank()) {
-                id = "AURORA-" + UUID.randomUUID().toString().replace("-", "").take(16).uppercase()
+                id = "AURA-" + UUID.randomUUID().toString().replace("-", "").take(16).uppercase()
                 p.edit().putString("deviceId", id).apply()
             }
             return id ?: ""

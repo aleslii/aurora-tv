@@ -1,6 +1,14 @@
 package com.aurora.tv
 
-/** Elemento de la biblioteca (película, serie, temporada, episodio, libro, canal). */
+import android.os.Parcelable
+import kotlinx.parcelize.Parcelize
+
+/**
+ * Elemento de la biblioteca (película, serie, temporada, episodio, libro, canal).
+ * Es Parcelable para que la navegación se pueda guardar: al volver del reproductor se vuelve
+ * a la misma carpeta y no a Inicio, aunque Android haya tenido que rehacer la pantalla.
+ */
+@Parcelize
 data class Item(
     val id: String,
     val name: String,
@@ -18,15 +26,18 @@ data class Item(
     val channelNumber: String? = null,
     val container: String? = null,
     val genres: List<String> = emptyList(),
+    /** Fecha en que se añadió al servidor (ISO). Para ordenar por «Añadido». */
+    val dateCreated: String? = null,
     val resumeTicks: Long = 0L,
     val played: Boolean = false,
+    val favorite: Boolean = false,
     /** movies, tvshows, books, livetv… (solo en bibliotecas) */
     val collectionType: String? = null,
     val isFolder: Boolean = false,
     val childCount: Int? = null,
     /** Proporción de la imagen principal (ancho/alto): >1 = apaisada (logos de canales, carpetas…) */
     val imageAspect: Double? = null
-) {
+) : Parcelable {
     /** Se navega dentro (carpeta, biblioteca, colección) en vez de abrir la ficha. */
     val isBrowsable: Boolean
         get() = isFolder && type != "Series" && type != "Season" && type != "Book"

@@ -4,7 +4,7 @@ package com.aurora.tv
  * Las dos formas de pedir el mismo canal al panel y en qué orden probarlas.
  *
  * - `.m3u8` (HLS): lista de trozos. Arranca antes, aguanta mejor los bajones de red y es lo que
- *   pide Aurora de primeras.
+ *   pide AURA de primeras.
  * - `.ts`: el flujo continuo tal como sale del canal. Conserva TODAS las pistas de audio (varios
  *   idiomas, 5.1) y los subtítulos del propio canal, que la lista HLS del panel pierde.
  *

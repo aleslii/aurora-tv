@@ -50,19 +50,19 @@ jobs:
           AURORA_KEY_PASSWORD: ${{ secrets.AURORA_KEY_PASSWORD }}
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk aurora-tv.apk
+          cp app/build/outputs/apk/release/app-release.apk aura.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: aurora-tv-${{ github.run_number }}
-          path: aurora-tv.apk
+          name: aura-${{ github.run_number }}
+          path: aura.apk
 
       # Publica la versión: la app la detecta sola y se actualiza
       - name: Publicar versión
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.run_number }}
-          name: Aurora TV 0.1.${{ github.run_number }}
+          name: AURA 0.1.${{ github.run_number }}
           body: ${{ github.event.head_commit.message }}
-          files: aurora-tv.apk
+          files: aura.apk
           make_latest: true
