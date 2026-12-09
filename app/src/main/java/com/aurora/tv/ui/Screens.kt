@@ -1366,7 +1366,7 @@ fun SearchTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
         when {
             busy -> Text("Buscando…", color = JfMuted, modifier = Modifier.padding(16.dp))
             text.trim().length >= 2 && results.isEmpty() -> Message("Sin resultados")
-            else -> ItemGrid(api, results, onOpen, forceWide = false)
+            else -> ItemGrid(api, results, onOpen)
         }
     }
 }
