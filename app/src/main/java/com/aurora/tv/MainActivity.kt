@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import com.aurora.tv.ui.Browser
 import com.aurora.tv.ui.LibraryTab
+import com.aurora.tv.ui.ListasTab
 import com.aurora.tv.ui.LocalCompact
 import com.aurora.tv.ui.LocalIsTv
 import com.aurora.tv.ui.Marca

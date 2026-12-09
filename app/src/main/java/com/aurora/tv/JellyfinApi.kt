@@ -392,6 +392,23 @@ class JellyfinApi(private val prefs: Prefs) {
     /** Crea una lista vacía, para poder llenarla después. */
     suspend fun crearListaVacia(nombre: String): String = crearLista(nombre, null)
 
+    // ---------------------------------------------------------------- devolverle al plugin lo medido
+    /**
+     * Le cuenta al plugin lo que el canal está emitiendo DE VERDAD, medido aquí mientras se ve.
+     *
+     * El plugin analiza los canales con ffprobe cada tanto (hasta 30 días), así que su ficha
+     * envejece: un canal que él tiene como «H.264 / AAC» puede llevar meses emitiendo en MP2.
+     * AURA, en cambio, lo mide en el momento. Con esto el plugin puede refrescar su ficha sin
+     * tener que volver a analizar el canal, y los avisos y los perfiles que manda a los demás
+     * aparatos dejan de salir equivocados.
+     *
+     * Va «a la buena de Dios»: si el plugin todavía no tiene el endpoint, se calla y ya está.
+     * Nunca estorba a la reproducción.
+     */
+    suspend fun reportaCodecs(cuerpo: JSONObject) {
+        runCatching { call("POST", "/AuroraTv/Codecs", cuerpo.toString()) }
+    }
+
     // ---------------------------------------------------------------- pantalla de inicio del usuario
     /**
      * Las secciones de Inicio tal y como las tiene puestas el usuario en Jellyfin (Ajustes →

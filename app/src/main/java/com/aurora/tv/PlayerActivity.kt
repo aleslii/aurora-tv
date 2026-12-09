@@ -107,6 +107,8 @@ class PlayerActivity : ComponentActivity() {
     /** Contadores del descodificador de audio: dicen si de verdad está entrando sonido. */
     private var contadoresAudio: androidx.media3.exoplayer.DecoderCounters? = null
     private var avisoSinSonido = false
+    /** Ya se le ha contado al plugin lo que lleva este canal (una vez por reproducción). */
+    private var codecsContados = false
 
     // ---- datos para el panel de información
     private var decVideo: String? = null
@@ -484,6 +486,7 @@ class PlayerActivity : ComponentActivity() {
         primerFrameEn = 0L
         contadoresAudio = null
         avisoSinSonido = false
+        codecsContados = false
         // Cada emisión se mide de cero (incluido si trae audio MPEG capa II)
         Motor.olvidaMp2()
         intentoDesde = SystemClock.elapsedRealtime()
@@ -584,6 +587,11 @@ class PlayerActivity : ComponentActivity() {
 
                     p.isPlaying -> {
                         bufferandoDesde = 0L
+                        // Lleva un rato yendo bien: se le cuenta al plugin lo que lleva de verdad
+                        if (!codecsContados && reproduciendoDesde > 0 && ahora - reproduciendoDesde > 15_000) {
+                            codecsContados = true
+                            cuentaLosCodecsAlPlugin()
+                        }
                         val pos = p.currentPosition
                         if (pos == ultimaPos) {
                             if (quietoDesde == 0L) quietoDesde = ahora
@@ -602,6 +610,57 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Le devuelve al plugin lo que este canal está emitiendo DE VERDAD, medido aquí.
+     *
+     * Solo se manda cuando lleva un rato largo reproduciéndose bien, para que lo que se cuente
+     * sea la emisión de verdad y no un arranque a medias. Y se marca si el dato es FIABLE: en
+     * TS lo es (el flujo trae las pistas etiquetadas de verdad), en HLS no tanto, porque la
+     * lista puede declarar un audio que no es el que manda. Así el plugin sabe cuándo puede
+     * refrescar su ficha y cuándo solo tomar nota.
+     */
+    private fun cuentaLosCodecsAlPlugin() {
+        val p = player ?: return
+        val id = itemId ?: return
+        if (!live) return
+        val v = p.videoFormat
+        val a = p.audioFormat
+        if (v == null && a == null) return
+        val url = intentos.getOrNull(intento) ?: ""
+        val enTs = Stream.formato(url) == "TS"
+
+        val pistas = org.json.JSONArray()
+        p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.forEach { g ->
+            for (i in 0 until g.length) {
+                val f = g.getTrackFormat(i)
+                pistas.put(
+                    org.json.JSONObject()
+                        .put("Codec", Motor.codecCorto(f))
+                        .put("Idioma", f.language ?: "")
+                        .put("Canales", f.channelCount.takeIf { it > 0 } ?: 0)
+                        .put("Elegida", g.isTrackSelected(i))
+                )
+            }
+        }
+
+        val cuerpo = org.json.JSONObject()
+            .put("ItemId", id)
+            .put("Contenedor", Stream.formato(url))
+            .put("Fiable", enTs)
+            .put("VideoCodec", Motor.codecCorto(v))
+            .put("Ancho", v?.width?.takeIf { it > 0 } ?: 0)
+            .put("Alto", v?.height?.takeIf { it > 0 } ?: 0)
+            .put("Fps", v?.frameRate?.takeIf { it > 0f }?.toDouble() ?: 0.0)
+            .put("AudioCodec", Motor.codecCorto(a))
+            .put("Canales", a?.channelCount?.takeIf { it > 0 } ?: 0)
+            .put("Muestreo", a?.sampleRate?.takeIf { it > 0 } ?: 0)
+            .put("Pistas", pistas)
+            .put("Aparato", android.os.Build.MODEL ?: "")
+            .put("App", "AURA ${BuildConfig.VERSION_NAME}")
+
+        lifecycleScope.launch { api.reportaCodecs(cuerpo) }
     }
 
     /** Reconecta el canal sin salir de la pantalla. A los tres intentos prueba el otro formato. */

@@ -214,6 +214,39 @@ object Motor {
         return if (partes.isEmpty()) "sin datos del panel" else partes.joinToString(" · ")
     }
 
+    /**
+     * El nombre corto del códec, con el mismo vocabulario que usa el plugin (el de ffmpeg):
+     * h264, hevc, mpeg2video, aac, ac3, eac3, mp2, mp3… Es lo que se le manda al servidor
+     * cuando AURA le cuenta lo que ha medido de verdad en el canal.
+     */
+    fun codecCorto(f: Format?): String {
+        val m = f?.sampleMimeType?.lowercase() ?: return ""
+        // Ojo: el MP2 viaja reetiquetado como audio/mpeg para que FFmpeg lo descodifique,
+        // así que para contárselo al servidor se recupera su nombre de verdad.
+        if (m == MimeTypes.AUDIO_MPEG && hayMpegCapa2) return "mp2"
+        return when {
+            m.endsWith("hevc") || m.endsWith("h265") -> "hevc"
+            m.endsWith("avc") || m.endsWith("h264") -> "h264"
+            m.contains("av01") || m.contains("av1") -> "av1"
+            m.endsWith("mpeg2") -> "mpeg2video"
+            m.endsWith("mp4v-es") -> "mpeg4"
+            m.endsWith("vp9") -> "vp9"
+            m.endsWith("vp8") -> "vp8"
+            m.endsWith("eac3-joc") -> "eac3"
+            m.endsWith("eac3") -> "eac3"
+            m.endsWith("ac3") -> "ac3"
+            m.endsWith("true-hd") -> "truehd"
+            m.startsWith("audio/vnd.dts") -> "dts"
+            m.endsWith("mp4a-latm") -> "aac"
+            m.endsWith("mpeg-l2") || m.endsWith("mpeg-l1") -> "mp2"
+            m == MimeTypes.AUDIO_MPEG -> "mp3"
+            m.endsWith("opus") -> "opus"
+            m.endsWith("flac") -> "flac"
+            m.endsWith("vorbis") -> "vorbis"
+            else -> m.substringAfterLast('/')
+        }
+    }
+
     // ---------------------------------------------------------------- etiquetas para la información
     fun nombreCodec(f: Format?): String {
         val m = f?.sampleMimeType ?: return "—"
