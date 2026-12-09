@@ -19,8 +19,18 @@ data class Item(
     val container: String? = null,
     val genres: List<String> = emptyList(),
     val resumeTicks: Long = 0L,
-    val played: Boolean = false
-)
+    val played: Boolean = false,
+    /** movies, tvshows, books, livetv… (solo en bibliotecas) */
+    val collectionType: String? = null,
+    val isFolder: Boolean = false,
+    val childCount: Int? = null,
+    /** Proporción de la imagen principal (ancho/alto): >1 = apaisada (logos de canales, carpetas…) */
+    val imageAspect: Double? = null
+) {
+    /** Se navega dentro (carpeta, biblioteca, colección) en vez de abrir la ficha. */
+    val isBrowsable: Boolean
+        get() = isFolder && type != "Series" && type != "Season" && type != "Book"
+}
 
 /** Datos técnicos de la fuente que se va a reproducir. */
 data class MediaSource(

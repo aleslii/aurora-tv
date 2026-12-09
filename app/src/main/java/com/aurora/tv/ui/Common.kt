@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,20 +15,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,28 +98,64 @@ fun PosterCard(
 
 /** Botón grande enfocable con el mando. */
 @Composable
-fun TvButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = true, enabled: Boolean = true) {
+fun TvButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = true, enabled: Boolean = true, icon: ImageVector? = null) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
-    Box(
+    Row(
         modifier
             .clip(shape)
             .then(if (primary) Modifier.background(JfGradient) else Modifier.background(JfSurface2))
             .then(if (focused) Modifier.border(3.dp, Color.White, shape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 22.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
     ) {
-        Text(text, color = if (enabled) Color.White else JfMuted, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, color = if (enabled) Color.White else JfMuted, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
     }
 }
 
 @Composable
 fun Chip(text: String, color: Color) {
     Text(
-        text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+        text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
         modifier = Modifier.clip(RoundedCornerShape(50)).background(color).padding(horizontal = 12.dp, vertical = 5.dp)
+    )
+}
+
+/** true en pantallas estrechas (móvil en vertical): tarjetas y textos más compactos. */
+val LocalCompact = staticCompositionLocalOf { false }
+
+/** true en Android TV / Google TV / Fire TV (se maneja con mando). */
+val LocalIsTv = staticCompositionLocalOf { false }
+
+/** Ancho de póster según la pantalla. */
+@Composable
+fun posterWidth(wide: Boolean = false): Dp = when {
+    LocalCompact.current -> if (wide) 200.dp else 112.dp
+    else -> if (wide) 240.dp else 150.dp
+}
+
+/** Chip seleccionable (filtros, categorías, temporadas). */
+@Composable
+fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(50)
+    Text(
+        text, color = if (selected) Color.White else JfText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+        maxLines = 1, softWrap = false,
+        modifier = modifier
+            .clip(shape)
+            .then(if (selected) Modifier.background(JfGradient) else Modifier.background(JfSurface2))
+            .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     )
 }
 
@@ -133,9 +176,10 @@ fun Message(text: String, color: Color = JfMuted) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Pills(items: List<String>) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.filter { it.isNotBlank() }.forEach { Chip(it, JfSurface2) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.filter { it.isNotBlank() }.forEach { Chip(it, Color(0xCC2A2A2A)) }
     }
 }

@@ -22,6 +22,10 @@ class Prefs(context: Context) {
     var m3uUrl: String
         get() = p.getString("m3u", "") ?: ""
         set(v) = p.edit().putString("m3u", v.trim()).apply()
+    /** Biblioteca que se muestra en «TV en directo» (vacío = detectarla sola, "ASK" = preguntar). */
+    var tvLibraryId: String
+        get() = p.getString("tvLibraryId", "") ?: ""
+        set(v) = p.edit().putString("tvLibraryId", v).apply()
     var avisarSinVpn: Boolean
         get() = p.getBoolean("avisarSinVpn", true)
         set(v) = p.edit().putBoolean("avisarSinVpn", v).apply()

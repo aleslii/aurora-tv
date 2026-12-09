@@ -5,18 +5,27 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -25,15 +34,26 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,6 +61,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -48,6 +71,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -60,11 +84,15 @@ import com.aurora.tv.M3uChannel
 import com.aurora.tv.MediaSource
 import com.aurora.tv.PlayerActivity
 import com.aurora.tv.Prefs
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // ===================================================================== reproducir (siempre directo)
 /** Pide la fuente, comprueba el aparato y, si puede, reproduce. Si no, avisa y NO reproduce. */
-suspend fun playItem(ctx: Context, api: JellyfinApi, item: Item, fromStart: Boolean, onProblem: (String) -> Unit) {
+suspend fun playItem(ctx: Context, api: JellyfinApi, item: Item, fromStart: Boolean, onProblem: (String) -> Unit, live: Boolean = item.type == "TvChannel") {
     try {
         val ms = api.playbackInfo(item.id)
         val r = DeviceCaps.check(ctx, ms)
@@ -74,7 +102,10 @@ suspend fun playItem(ctx: Context, api: JellyfinApi, item: Item, fromStart: Bool
         }
         PlayerActivity.currentSource = ms
         val title = if (item.seriesName != null) "${item.seriesName} - ${item.name}" else item.name
-        PlayerActivity.start(ctx, api.directStreamUrl(item.id, ms), title, item.id, live = item.type == "TvChannel", startMs = if (fromStart) 0L else item.resumeTicks / 10_000)
+        // Canales en .strm: la dirección original se abre tal cual, sin pasar por el servidor
+        val remote = ms.path?.takeIf { (ms.protocol ?: "").equals("Http", true) && (it.startsWith("http://") || it.startsWith("https://")) }
+        val url = remote ?: api.directStreamUrl(item.id, ms)
+        PlayerActivity.start(ctx, url, title, item.id, live = live, startMs = if (fromStart || live) 0L else item.resumeTicks / 10_000)
     } catch (e: Exception) {
         onProblem(e.message ?: "No se ha podido abrir.")
     }
@@ -99,7 +130,72 @@ fun openBook(ctx: Context, api: JellyfinApi, item: Item) {
 private fun subtitleOf(i: Item): String? = when (i.type) {
     "Episode" -> listOfNotNull(i.seriesName, i.parentIndexNumber?.let { s -> "T$s" + (i.indexNumber?.let { "E$it" } ?: "") }).joinToString(" • ")
     "TvChannel" -> i.channelNumber
+    "Folder", "CollectionFolder", "BoxSet", "UserView" -> i.childCount?.let { "$it elementos" }
     else -> i.year?.toString()
+}
+
+/** Imagen apaisada (canales, episodios, carpetas con logo…) o póster vertical. */
+private fun isWide(i: Item): Boolean =
+    i.type == "TvChannel" || i.type == "Episode" || i.type == "CollectionFolder" || i.type == "UserView" ||
+        (i.imageAspect ?: 0.0) > 1.2
+
+private fun progressOf(i: Item): Float =
+    if (i.runTimeTicks != null && i.runTimeTicks > 0) i.resumeTicks.toFloat() / i.runTimeTicks else 0f
+
+// ===================================================================== piezas comunes
+@Composable
+fun RoundIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit, tint: Color = Color.White, modifier: Modifier = Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(if (focused) JfSurface2 else Color(0x99202020))
+            .then(if (focused) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(24.dp))
+    }
+}
+
+/** Cabecera con flecha de volver y título. */
+@Composable
+fun BackHeader(title: String, onBack: (() -> Unit)?, trailing: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) {
+            RoundIconButton(Icons.Rounded.ArrowBack, "Volver", onBack)
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(title, color = Color.White, fontSize = if (LocalCompact.current) 20.sp else 24.sp, fontWeight = FontWeight.Black,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        trailing()
+    }
+}
+
+/** Rejilla de elementos: decide sola si las tarjetas son verticales o apaisadas. */
+@Composable
+fun ItemGrid(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit, forceWide: Boolean? = null) {
+    val wide = forceWide ?: (list.count { isWide(it) } * 2 > list.size)
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(posterWidth(wide)),
+        contentPadding = PaddingValues(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        items(list.distinctBy { it.id }, key = { it.id }) { i ->
+            PosterCard(
+                title = i.name, subtitle = subtitleOf(i),
+                imageUrl = api.imageUrl(i.id, i.imageTag, height = 450),
+                width = posterWidth(wide), aspect = if (wide) 16f / 9f else 2f / 3f,
+                badge = when { i.isBrowsable -> "CARPETA"; i.played -> "VISTO"; else -> null },
+                progress = progressOf(i),
+                onClick = { onClick(i) }
+            )
+        }
+    }
 }
 
 // ===================================================================== login
@@ -111,19 +207,22 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    Row(Modifier.fillMaxSize().background(JfBg)) {
-        Box(Modifier.weight(1f).fillMaxHeight().background(JfGradient), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Aurora TV", color = Color.White, fontSize = 48.sp, fontWeight = FontWeight.Black)
-                Text("TV • Películas • Series • Libros", color = Color.White, fontSize = 18.sp)
-                Spacer(Modifier.height(30.dp))
+
+    val brand: @Composable (Modifier) -> Unit = { m ->
+        Box(m.background(JfGradient), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                Text("Aurora", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black)
+                Text("TV • Películas • Series • Libros", color = Color.White, fontSize = 16.sp)
+                Spacer(Modifier.height(20.dp))
                 Text("Código de este aparato", color = Color(0xCCFFFFFF), fontSize = 13.sp)
-                Text(prefs.deviceCode, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black)
+                Text(prefs.deviceCode, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Black)
                 Text("Solo los aparatos autorizados para tu usuario pueden entrar", color = Color(0xCCFFFFFF), fontSize = 12.sp)
             }
         }
-        Column(Modifier.weight(1f).fillMaxHeight().padding(48.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
-            Text("Entrar", color = JfText, fontSize = 30.sp, fontWeight = FontWeight.Black)
+    }
+    val form: @Composable (Modifier) -> Unit = { m ->
+        Column(m.padding(28.dp), verticalArrangement = Arrangement.Center) {
+            Text("Entrar", color = JfText, fontSize = 28.sp, fontWeight = FontWeight.Black)
             Spacer(Modifier.height(16.dp))
             if (BuildConfig.DEFAULT_SERVER.isBlank()) {
                 OutlinedTextField(server, { server = it }, label = { Text("Servidor (ej. http://192.168.1.10:8096)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
@@ -133,7 +232,7 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(pass, { pass = it }, label = { Text("Contraseña") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(18.dp))
-            TvButton(if (busy) "Conectando…" else "Entrar", enabled = !busy, onClick = {
+            TvButton(if (busy) "Conectando…" else "Entrar", enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                 error = ""
                 busy = true
                 scope.launch {
@@ -153,41 +252,80 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
             if (error.isNotBlank()) Text(error, color = Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 14.dp))
         }
     }
+    BoxWithConstraints(Modifier.fillMaxSize().background(JfBg)) {
+        if (maxWidth < 600.dp) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                brand(Modifier.fillMaxWidth().height(260.dp))
+                form(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(Modifier.fillMaxSize()) {
+                brand(Modifier.weight(1f).fillMaxHeight())
+                form(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()))
+            }
+        }
+    }
 }
 
-// ===================================================================== inicio
+// ===================================================================== inicio (como la pantalla de inicio de Jellyfin)
+private data class HomeData(
+    val hero: List<Item>,
+    val views: List<Item>,
+    val rows: List<Pair<String, List<Item>>>
+)
+
 @Composable
 fun HomeTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
-    var rows by remember { mutableStateOf<List<Pair<String, List<Item>>>?>(null) }
+    var data by remember { mutableStateOf<HomeData?>(null) }
     var error by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         try {
-            val r = ArrayList<Pair<String, List<Item>>>()
-            runCatching { api.resume() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { r.add("Seguir viendo" to it) }
-            runCatching { api.latest("Movie") }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { r.add("Últimas películas" to it) }
-            runCatching { api.latest("Series") }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { r.add("Últimas series" to it) }
-            runCatching { api.liveChannels().take(30) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { r.add("TV en directo" to it) }
-            runCatching { api.latest("Book") }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { r.add("Libros nuevos" to it) }
-            rows = r
+            val views = api.views()
+            val rows = ArrayList<Pair<String, List<Item>>>()
+            coroutineScope {
+                val resume = async { runCatching { api.resume() }.getOrDefault(emptyList()) }
+                val next = async { runCatching { api.nextUp() }.getOrDefault(emptyList()) }
+                val latest = views.filter { it.collectionType != "playlists" && it.collectionType != "livetv" }
+                    .map { v -> async { v to runCatching { api.latestIn(v.id) }.getOrDefault(emptyList()) } }
+                resume.await().takeIf { it.isNotEmpty() }?.let { rows.add("Seguir viendo" to it) }
+                next.await().takeIf { it.isNotEmpty() }?.let { rows.add("Siguiente episodio" to it) }
+                latest.awaitAll().forEach { (v, l) -> if (l.isNotEmpty()) rows.add("Recién añadido en ${v.name}" to l) }
+            }
+            val hero = rows.firstOrNull { it.first.startsWith("Recién") }?.second
+                ?.filter { it.backdropTag != null && (it.type == "Movie" || it.type == "Series") }?.take(6) ?: emptyList()
+            data = HomeData(hero, views, rows)
         } catch (e: Exception) {
             error = e.message ?: "Error"
         }
     }
+    val d = data
     when {
         error.isNotBlank() -> Message(error, Bad)
-        rows == null -> Loading()
-        rows!!.isEmpty() -> Message("La biblioteca está vacía")
-        else -> LazyColumn(contentPadding = PaddingValues(bottom = 40.dp)) {
-            items(rows!!) { (titulo, lista) ->
-                SectionTitle(titulo)
+        d == null -> Loading()
+        d.views.isEmpty() && d.rows.isEmpty() -> Message("Tu usuario no tiene bibliotecas")
+        else -> LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
+            if (d.hero.isNotEmpty()) item { HeroBanner(api, d.hero, onOpen) }
+            if (d.views.isNotEmpty()) item {
+                SectionTitle("Mis bibliotecas")
                 LazyRow(contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(lista) { i ->
-                        val wide = i.type == "TvChannel" || titulo == "Seguir viendo"
+                    items(d.views, key = { it.id }) { v ->
+                        PosterCard(title = v.name, subtitle = null, imageUrl = api.imageUrl(v.id, v.imageTag, height = 360),
+                            width = posterWidth(true), aspect = 16f / 9f, onClick = { onOpen(v) })
+                    }
+                }
+            }
+            items(d.rows) { (titulo, lista0) ->
+                val lista = lista0.distinctBy { it.id }
+                SectionTitle(titulo)
+                val wideRow = titulo == "Seguir viendo" || titulo == "Siguiente episodio" || lista.count { isWide(it) } * 2 > lista.size
+                LazyRow(contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(lista, key = { it.id }) { i ->
+                        val img = if (wideRow && i.type != "Episode" && i.backdropTag != null) api.imageUrl(i.id, i.backdropTag, "Backdrop", 360)
+                        else api.imageUrl(i.id, i.imageTag, height = 400)
                         PosterCard(
-                            title = i.name, subtitle = subtitleOf(i),
-                            imageUrl = api.imageUrl(i.id, i.imageTag, height = 400),
-                            width = if (wide) 220.dp else 140.dp, aspect = if (wide) 16f / 9f else 2f / 3f,
-                            progress = if (i.runTimeTicks != null && i.runTimeTicks > 0) i.resumeTicks.toFloat() / i.runTimeTicks else 0f,
+                            title = i.name, subtitle = subtitleOf(i), imageUrl = img,
+                            width = posterWidth(wideRow), aspect = if (wideRow) 16f / 9f else 2f / 3f,
+                            progress = progressOf(i),
                             onClick = { onOpen(i) }
                         )
                     }
@@ -197,85 +335,370 @@ fun HomeTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
     }
 }
 
-// ===================================================================== rejilla (películas, series, libros, canales)
+/** Cabecera grande que va pasando lo último añadido. */
 @Composable
-fun GridTab(api: JellyfinApi, load: suspend () -> List<Item>, wide: Boolean = false, empty: String, onOpen: (Item) -> Unit) {
-    var list by remember { mutableStateOf<List<Item>?>(null) }
-    var error by remember { mutableStateOf("") }
-    LaunchedEffect(empty) {
-        try { list = load() } catch (e: Exception) { error = e.message ?: "Error" }
+private fun HeroBanner(api: JellyfinApi, items: List<Item>, onOpen: (Item) -> Unit) {
+    var index by remember { mutableIntStateOf(0) }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(items, focused) {
+        while (!focused && items.size > 1) {
+            delay(8000)
+            index = (index + 1) % items.size
+        }
     }
-    when {
-        error.isNotBlank() -> Message(error, Bad)
-        list == null -> Loading()
-        list!!.isEmpty() -> Message(empty)
-        else -> LazyVerticalGrid(
-            columns = GridCells.Adaptive(if (wide) 220.dp else 150.dp),
-            contentPadding = PaddingValues(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            items(list!!) { i ->
-                PosterCard(
-                    title = i.name, subtitle = subtitleOf(i),
-                    imageUrl = api.imageUrl(i.id, i.imageTag, height = 450),
-                    width = if (wide) 220.dp else 150.dp, aspect = if (wide) 16f / 9f else 2f / 3f,
-                    badge = if (i.played) "VISTO" else null,
-                    onClick = { onOpen(i) }
-                )
+    val compact = LocalCompact.current
+    Box(Modifier.fillMaxWidth().height(if (compact) 230.dp else 340.dp)) {
+        Crossfade(targetState = items[index.coerceIn(0, items.lastIndex)], label = "hero") { i ->
+            Box(Modifier.fillMaxSize()) {
+                AsyncImage(api.imageUrl(i.id, i.backdropTag, "Backdrop", 1080), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x00101010), Color(0x66101010), JfBg))))
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xCC101010), Color(0x00101010)))))
+                Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 16.dp).fillMaxWidth(if (compact) 0.95f else 0.55f)) {
+                    Text("NUEVO", color = JfBlue, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                    Text(i.name, color = Color.White, fontSize = if (compact) 24.sp else 34.sp, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = if (compact) 28.sp else 38.sp)
+                    val meta = listOfNotNull(i.year?.toString(), i.officialRating, i.communityRating?.let { "★ %.1f".format(it) }, i.genres.firstOrNull()).joinToString("  •  ")
+                    if (meta.isNotBlank()) Text(meta, color = JfText, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                    if (!compact && i.overview.isNotBlank()) Text(i.overview, color = JfText, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                    Spacer(Modifier.height(10.dp))
+                    TvButton("Ver ficha", icon = Icons.Rounded.PlayArrow, onClick = { onOpen(i) },
+                        modifier = Modifier.onFocusChanged { focused = it.isFocused })
+                }
+                if (items.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items.indices.forEach { n ->
+                        Box(Modifier.size(if (n == index) 18.dp else 7.dp, 7.dp).clip(RoundedCornerShape(50)).background(if (n == index) JfBlue else Color(0x88FFFFFF)))
+                    }
+                }
             }
         }
     }
 }
 
-// ===================================================================== ficha (película / episodio)
+// ===================================================================== bibliotecas con carpetas (películas, series, libros)
+/**
+ * Navegador de una biblioteca como en Jellyfin: «Carpetas» enseña la estructura de carpetas del servidor
+ * y «Todo» enseña todos los elementos seguidos.
+ */
 @Composable
-fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var ms by remember { mutableStateOf<MediaSource?>(null) }
-    var check by remember { mutableStateOf<DeviceCaps.Result?>(null) }
-    LaunchedEffect(item.id) {
-        runCatching { api.playbackInfo(item.id) }.getOrNull()?.let { m ->
-            ms = m
-            check = DeviceCaps.check(ctx, m)
+fun Browser(api: JellyfinApi, root: Item, allTypes: String?, onOpen: (Item) -> Unit, onBack: (() -> Unit)? = null, headerExtra: @Composable () -> Unit = {}) {
+    val path = remember(root.id) { mutableStateListOf<Item>() }
+    var todo by remember(root.id) { mutableStateOf(false) }
+    val current = path.lastOrNull() ?: root
+    var list by remember { mutableStateOf<List<Item>?>(null) }
+    var error by remember { mutableStateOf("") }
+
+    BackHandler(enabled = path.isNotEmpty()) { path.removeAt(path.lastIndex) }
+
+    LaunchedEffect(current.id, todo) {
+        list = null
+        error = ""
+        try {
+            var l = if (todo && path.isEmpty()) api.descendants(root.id, allTypes) else api.children(current.id)
+            // Biblioteca sin estructura de carpetas: se enseña todo directamente
+            if (l.isEmpty() && path.isEmpty() && !todo) l = api.descendants(root.id, allTypes)
+            list = l
+        } catch (e: Exception) {
+            error = e.message ?: "Error"
         }
     }
-    Box(Modifier.fillMaxSize()) {
-        val back = api.backdropUrl(item) ?: api.imageUrl(item.id, item.imageTag, height = 1080)
-        if (back != null) AsyncImage(back, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF2101010), Color(0xCC101010), Color(0x33101010)))))
-        Column(Modifier.fillMaxHeight().fillMaxWidth(0.62f).padding(48.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
-            if (item.seriesName != null) Text(item.seriesName, color = JfBlue, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text(item.name, color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Black, lineHeight = 44.sp)
-            Spacer(Modifier.height(10.dp))
-            Pills(listOfNotNull(
-                item.year?.toString(), item.officialRating,
-                item.communityRating?.let { "★ %.1f".format(it) },
-                item.runTimeTicks?.let { "${it / 600_000_000} min" },
-                item.genres.take(3).joinToString(", ").ifBlank { null }
-            ))
-            Spacer(Modifier.height(14.dp))
-            val c = check
-            when {
-                ms == null -> Text("Comprobando el fichero…", color = JfMuted, fontSize = 13.sp)
-                c != null -> {
-                    Text(c.resumen, color = JfText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    if (c.ok) Chip("✔ Reproducción directa en este aparato", Ok)
-                    else {
-                        Chip("✖ Este aparato no puede reproducirlo", Bad)
-                        c.problemas.forEach { Text("• $it", color = Color(0xFFFFB4AB), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
+    Column(Modifier.fillMaxSize()) {
+        BackHeader(
+            title = if (path.isEmpty()) root.name else path.joinToString(" › ") { it.name },
+            onBack = if (path.isNotEmpty()) ({ path.removeAt(path.lastIndex); Unit }) else onBack
+        ) {
+            if (allTypes != null && path.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SelectChip("Carpetas", !todo, { todo = false })
+                SelectChip("Todo", todo, { todo = true })
+            }
+        }
+        headerExtra()
+        val l = list
+        when {
+            error.isNotBlank() -> Message(error, Bad)
+            l == null -> Loading()
+            l.isEmpty() -> Message("Esta carpeta está vacía")
+            else -> ItemGrid(api, l, onClick = { i -> if (i.isBrowsable) path.add(i) else onOpen(i) })
+        }
+    }
+}
+
+/** Pestaña de un tipo de biblioteca (movies, tvshows, books). Si hay varias, se elige arriba. */
+@Composable
+fun LibraryTab(api: JellyfinApi, collectionType: String, allTypes: String, emptyMsg: String, onOpen: (Item) -> Unit) {
+    var libs by remember { mutableStateOf<List<Item>?>(null) }
+    var error by remember { mutableStateOf("") }
+    var sel by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(collectionType) {
+        try {
+            val l = api.views().filter { it.collectionType == collectionType }
+            libs = l
+            sel = l.firstOrNull()?.id
+        } catch (e: Exception) {
+            error = e.message ?: "Error"
+        }
+    }
+    val l = libs
+    when {
+        error.isNotBlank() -> Message(error, Bad)
+        l == null -> Loading()
+        l.isEmpty() -> GridTab(api, { api.items(allTypes) }, empty = emptyMsg, onOpen = onOpen)
+        else -> {
+            val root = l.firstOrNull { it.id == sel } ?: l.first()
+            key(root.id) {
+                Browser(api, root, allTypes, onOpen, headerExtra = {
+                    if (l.size > 1) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(l, key = { it.id }) { v -> SelectChip(v.name, v.id == root.id, { sel = v.id }) }
                     }
+                })
+            }
+        }
+    }
+}
+
+// ===================================================================== rejilla simple
+@Composable
+fun GridTab(api: JellyfinApi, load: suspend () -> List<Item>, wide: Boolean? = null, empty: String, onOpen: (Item) -> Unit) {
+    var list by remember { mutableStateOf<List<Item>?>(null) }
+    var error by remember { mutableStateOf("") }
+    LaunchedEffect(empty) {
+        try { list = load() } catch (e: Exception) { error = e.message ?: "Error" }
+    }
+    val l = list
+    when {
+        error.isNotBlank() -> Message(error, Bad)
+        l == null -> Loading()
+        l.isEmpty() -> Message(empty)
+        else -> ItemGrid(api, l, onOpen, forceWide = wide)
+    }
+}
+
+// ===================================================================== TV en directo (categorías de la biblioteca de TV + IPTV)
+private val TV_NAME = Regex("(?i)(^|[^a-z])(tv|canal|canales|directo|iptv|televisi[oó]n)([^a-z]|$)")
+
+private suspend fun resolveTvLibrary(api: JellyfinApi, prefs: Prefs): Pair<Item?, List<Item>> {
+    val views = api.views()
+    val saved = prefs.tvLibraryId
+    if (saved == "ASK") return null to views
+    if (saved.isNotBlank()) views.firstOrNull { it.id == saved }?.let { return it to views }
+    val auto = views.firstOrNull { TV_NAME.containsMatchIn(it.name) && it.collectionType != "tvshows" && it.collectionType != "movies" }
+        ?: views.firstOrNull { it.collectionType == "livetv" }
+    return auto to views
+}
+
+@Composable
+fun TvTab(api: JellyfinApi, prefs: Prefs, onProblem: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var iptv by remember { mutableStateOf(false) }
+    var reload by remember { mutableIntStateOf(0) }
+    var lib by remember { mutableStateOf<Item?>(null) }
+    var views by remember { mutableStateOf<List<Item>?>(null) }
+    var error by remember { mutableStateOf("") }
+    LaunchedEffect(reload) {
+        try {
+            val (l, v) = resolveTvLibrary(api, prefs)
+            lib = l
+            views = v
+        } catch (e: Exception) {
+            error = e.message ?: "Error"
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        BackHeader(if (iptv) "IPTV" else (lib?.name ?: "TV en directo"), null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SelectChip("Canales", !iptv, { iptv = false })
+                SelectChip("IPTV", iptv, { iptv = true })
+            }
+        }
+        val l = lib
+        when {
+            iptv -> IptvTab(prefs)
+            error.isNotBlank() -> Message(error, Bad)
+            views == null -> Loading()
+            l == null -> Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("¿Cuál de tus bibliotecas es la de TV?", color = JfText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("Sus carpetas se enseñarán como categorías de canales. Se puede cambiar luego en Ajustes.", color = JfMuted, fontSize = 14.sp)
+                LibraryChooser(views ?: emptyList(), null) { v -> prefs.tvLibraryId = v.id; reload++ }
+            }
+            l.collectionType == "livetv" -> GridTab(api, { api.liveChannels() }, wide = true, empty = "No hay canales") { ch ->
+                scope.launch { playItem(ctx, api, ch, true, onProblem, live = true) }
+            }
+            else -> key(l.id) { TvCategories(api, l, onProblem) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibraryChooser(views: List<Item>, selectedId: String?, onPick: (Item) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        views.forEach { v -> SelectChip(v.name, v.id == selectedId, { onPick(v) }) }
+    }
+}
+
+/** Categorías = carpetas de la biblioteca de TV. Al pulsar un canal se reproduce directamente. */
+@Composable
+private fun TvCategories(api: JellyfinApi, lib: Item, onProblem: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var cats by remember { mutableStateOf<List<Item>?>(null) }
+    var sueltos by remember { mutableStateOf<List<Item>>(emptyList()) }
+    var cat by remember { mutableStateOf<Item?>(null) }
+    var channels by remember { mutableStateOf<List<Item>?>(null) }
+    var error by remember { mutableStateOf("") }
+    LaunchedEffect(lib.id) {
+        try {
+            val ch = api.children(lib.id)
+            cats = ch.filter { it.isBrowsable }
+            sueltos = ch.filter { !it.isBrowsable }
+            cat = cats?.firstOrNull()
+            if (cat == null) channels = sueltos
+        } catch (e: Exception) {
+            error = e.message ?: "Error"
+        }
+    }
+    LaunchedEffect(cat?.id) {
+        val c = cat ?: return@LaunchedEffect
+        channels = null
+        channels = runCatching { api.descendants(c.id) }.getOrElse { error = it.message ?: "Error"; emptyList() }
+    }
+    val play: (Item) -> Unit = { i -> scope.launch { playItem(ctx, api, i, true, onProblem, live = true) } }
+    val grid: @Composable () -> Unit = {
+        val l = channels
+        when {
+            l == null -> Loading()
+            l.isEmpty() -> Message("No hay canales en esta categoría")
+            else -> ItemGrid(api, l, play, forceWide = true)
+        }
+    }
+    val c = cats
+    when {
+        error.isNotBlank() -> Message(error, Bad)
+        c == null -> Loading()
+        c.isEmpty() -> grid()
+        LocalCompact.current -> Column(Modifier.fillMaxSize()) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(c, key = { it.id }) { k -> SelectChip(k.name, k.id == cat?.id, { cat = k }) }
+            }
+            grid()
+        }
+        else -> Row(Modifier.fillMaxSize()) {
+            LazyColumn(
+                Modifier.width(250.dp).fillMaxHeight().padding(start = 12.dp, bottom = 12.dp).clip(RoundedCornerShape(16.dp)).background(JfSurface),
+                contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items(c, key = { it.id }) { k -> CategoryRow(k.name, k.childCount, k.id == cat?.id) { cat = k } }
+            }
+            Box(Modifier.weight(1f).fillMaxHeight()) { grid() }
+        }
+    }
+}
+
+@Composable
+private fun CategoryRow(name: String, count: Int?, selected: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape)
+            .then(if (selected) Modifier.background(JfGradient) else if (focused) Modifier.background(JfSurface2) else Modifier)
+            .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.Folder, null, tint = if (selected) Color.White else JfMuted, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(name, color = Color.White, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (count != null) Text("$count", color = if (selected) Color.White else JfMuted, fontSize = 12.sp)
+    }
+}
+
+// ===================================================================== ficha (película / episodio / vídeo)
+@Composable
+fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val isTv = LocalIsTv.current
+    var ms by remember { mutableStateOf<MediaSource?>(null) }
+    var check by remember { mutableStateOf<DeviceCaps.Result?>(null) }
+    var fail by remember { mutableStateOf("") }
+    val playFocus = remember { FocusRequester() }
+    LaunchedEffect(item.id) {
+        try {
+            val m = api.playbackInfo(item.id)
+            ms = m
+            check = DeviceCaps.check(ctx, m)
+        } catch (e: Exception) {
+            fail = e.message ?: "No se ha podido leer el fichero"
+        }
+    }
+    LaunchedEffect(Unit) { if (isTv) { delay(150); runCatching { playFocus.requestFocus() } } }
+
+    val back = api.backdropUrl(item) ?: api.imageUrl(item.id, item.imageTag, height = 1080)
+    val resume = item.resumeTicks > 0
+
+    val info: @Composable () -> Unit = {
+        if (item.seriesName != null) Text(item.seriesName, color = JfBlue, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(item.name, color = Color.White, fontSize = if (LocalCompact.current) 28.sp else 40.sp, fontWeight = FontWeight.Black,
+            lineHeight = if (LocalCompact.current) 32.sp else 44.sp)
+        Spacer(Modifier.height(10.dp))
+        Pills(listOfNotNull(
+            item.year?.toString(), item.officialRating,
+            item.communityRating?.let { "★ %.1f".format(it) },
+            item.runTimeTicks?.takeIf { it > 0 }?.let { t -> val m = t / 600_000_000; if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" },
+            item.genres.take(3).joinToString(", ").ifBlank { null }
+        ))
+        Spacer(Modifier.height(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TvButton(if (resume) "Continuar" else "Reproducir", icon = Icons.Rounded.PlayArrow,
+                modifier = Modifier.focusRequester(playFocus),
+                onClick = { scope.launch { playItem(ctx, api, item, false, onProblem) } })
+            if (resume) TvButton("Desde el principio", icon = Icons.Rounded.Replay, primary = false,
+                onClick = { scope.launch { playItem(ctx, api, item, true, onProblem) } })
+        }
+        Spacer(Modifier.height(16.dp))
+        val c = check
+        when {
+            fail.isNotBlank() -> Text(fail, color = Bad, fontSize = 13.sp)
+            c == null -> Text("Comprobando el fichero…", color = JfMuted, fontSize = 13.sp)
+            else -> {
+                if (c.resumen.isNotBlank()) Text(c.resumen, color = JfText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                if (c.ok) Chip("✔ Reproducción directa en este aparato", Ok)
+                else {
+                    Chip("✖ Este aparato no puede reproducirlo", Bad)
+                    c.problemas.forEach { Text("• $it", color = Color(0xFFFFB4AB), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
                 }
             }
+        }
+        if (item.overview.isNotBlank()) {
             Spacer(Modifier.height(16.dp))
-            Text(item.overview, color = JfText, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 8)
-            Spacer(Modifier.height(22.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val resume = item.resumeTicks > 0
-                TvButton(if (resume) "▶ Continuar" else "▶ Reproducir", onClick = { scope.launch { playItem(ctx, api, item, false, onProblem) } })
-                if (resume) TvButton("Desde el principio", primary = false, onClick = { scope.launch { playItem(ctx, api, item, true, onProblem) } })
+            Text(item.overview, color = JfText, fontSize = 15.sp, lineHeight = 21.sp)
+        }
+        Spacer(Modifier.height(30.dp))
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(JfBg)) {
+        if (maxWidth < 720.dp || maxHeight > maxWidth) {
+            // Móvil / vertical: imagen arriba y datos debajo
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                    if (back != null) AsyncImage(back, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x33101010), Color(0x00101010), JfBg))))
+                    Box(Modifier.padding(12.dp)) { RoundIconButton(Icons.Rounded.ArrowBack, "Volver", onBack) }
+                }
+                Column(Modifier.padding(horizontal = 18.dp)) { info() }
+            }
+        } else {
+            // TV / tableta: imagen de fondo y datos a la izquierda
+            if (back != null) AsyncImage(back, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF5101010), Color(0xD9101010), Color(0x33101010)))))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x00101010), Color(0x00101010), Color(0xCC101010)))))
+            Column(Modifier.fillMaxHeight().fillMaxWidth(0.6f).verticalScroll(rememberScrollState()).padding(start = 40.dp, end = 20.dp, top = 16.dp)) {
+                RoundIconButton(Icons.Rounded.ArrowBack, "Volver", onBack)
+                Spacer(Modifier.height(24.dp))
+                info()
             }
         }
     }
@@ -283,7 +706,7 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit) {
 
 // ===================================================================== serie
 @Composable
-fun SeriesScreen(api: JellyfinApi, series: Item, onOpen: (Item) -> Unit) {
+fun SeriesScreen(api: JellyfinApi, series: Item, onOpen: (Item) -> Unit, onBack: () -> Unit) {
     var seasons by remember { mutableStateOf<List<Item>?>(null) }
     var season by remember { mutableStateOf<Item?>(null) }
     var episodes by remember { mutableStateOf<List<Item>?>(null) }
@@ -296,34 +719,68 @@ fun SeriesScreen(api: JellyfinApi, series: Item, onOpen: (Item) -> Unit) {
         episodes = null
         episodes = runCatching { api.episodes(series.id, s.id) }.getOrDefault(emptyList())
     }
-    Box(Modifier.fillMaxSize()) {
-        api.backdropUrl(series)?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x99101010), Color(0xF2101010)))))
-        Column(Modifier.fillMaxSize().padding(24.dp)) {
-            Text(series.name, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Black)
-            Pills(listOfNotNull(series.year?.toString(), series.officialRating, series.communityRating?.let { "★ %.1f".format(it) }))
-            Text(series.overview, color = JfText, fontSize = 14.sp, maxLines = 3, modifier = Modifier.padding(vertical = 10.dp).fillMaxWidth(0.7f))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(seasons ?: emptyList()) { s ->
-                    TvButton(s.name, primary = s.id == season?.id, onClick = { season = s })
+    val compact = LocalCompact.current
+    Box(Modifier.fillMaxSize().background(JfBg)) {
+        api.backdropUrl(series)?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(if (compact) 260.dp else 420.dp)) }
+        Box(Modifier.fillMaxWidth().height(if (compact) 260.dp else 420.dp).background(Brush.verticalGradient(listOf(Color(0x66101010), JfBg))))
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+            item {
+                RoundIconButton(Icons.Rounded.ArrowBack, "Volver", onBack)
+                Spacer(Modifier.height(if (compact) 90.dp else 120.dp))
+                Text(series.name, color = Color.White, fontSize = if (compact) 28.sp else 38.sp, fontWeight = FontWeight.Black)
+                Spacer(Modifier.height(8.dp))
+                Pills(listOfNotNull(series.year?.toString(), series.officialRating, series.communityRating?.let { "★ %.1f".format(it) }, series.genres.take(3).joinToString(", ").ifBlank { null }))
+                if (series.overview.isNotBlank()) Text(series.overview, color = JfText, fontSize = 14.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(vertical = 10.dp).fillMaxWidth(if (compact) 1f else 0.7f))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                    items(seasons ?: emptyList(), key = { it.id }) { s -> SelectChip(s.name, s.id == season?.id, { season = s }) }
                 }
+                Spacer(Modifier.height(8.dp))
             }
-            Spacer(Modifier.height(14.dp))
+            val e = episodes
             when {
-                episodes == null -> Loading()
-                episodes!!.isEmpty() -> Message("Sin episodios")
-                else -> LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                    items(episodes!!) { e ->
-                        PosterCard(
-                            title = "${e.indexNumber ?: ""}. ${e.name}", subtitle = e.runTimeTicks?.let { "${it / 600_000_000} min" },
-                            imageUrl = api.imageUrl(e.id, e.imageTag, height = 360), width = 260.dp, aspect = 16f / 9f,
-                            badge = if (e.played) "VISTO" else null,
-                            progress = if (e.runTimeTicks != null && e.runTimeTicks > 0) e.resumeTicks.toFloat() / e.runTimeTicks else 0f,
-                            onClick = { onOpen(e) }
-                        )
+                e == null -> item { Box(Modifier.height(200.dp)) { Loading() } }
+                e.isEmpty() -> item { Text("Sin episodios", color = JfMuted) }
+                compact -> items(e, key = { it.id }) { ep -> EpisodeRow(api, ep) { onOpen(ep) } }
+                else -> item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(e, key = { it.id }) { ep ->
+                            PosterCard(
+                                title = "${ep.indexNumber ?: ""}. ${ep.name}", subtitle = ep.runTimeTicks?.let { "${it / 600_000_000} min" },
+                                imageUrl = api.imageUrl(ep.id, ep.imageTag, height = 360), width = 280.dp, aspect = 16f / 9f,
+                                badge = if (ep.played) "VISTO" else null, progress = progressOf(ep),
+                                onClick = { onOpen(ep) }
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeRow(api: JellyfinApi, ep: Item, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(shape)
+            .background(if (focused) JfSurface2 else JfSurface)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() }
+            .padding(8.dp)
+    ) {
+        Box(Modifier.width(140.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(JfSurface2)) {
+            api.imageUrl(ep.id, ep.imageTag, height = 240)?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+            val p = progressOf(ep)
+            if (p > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(p.coerceIn(0f, 1f)).height(3.dp).background(JfBlue))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("${ep.indexNumber ?: ""}. ${ep.name}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val meta = listOfNotNull(ep.runTimeTicks?.let { "${it / 600_000_000} min" }, if (ep.played) "Visto" else null).joinToString(" • ")
+            if (meta.isNotBlank()) Text(meta, color = JfMuted, fontSize = 12.sp)
+            if (ep.overview.isNotBlank()) Text(ep.overview, color = JfMuted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -344,25 +801,37 @@ fun IptvTab(prefs: Prefs) {
             error = "No se ha podido cargar la lista: ${e.message}"
         }
     }
+    val chs = channels
     when {
-        prefs.m3uUrl.isBlank() -> Message("Pon la dirección de tu lista IPTV (M3U) en Ajustes.\nLos canales de TV del servidor están en «TV en directo».")
+        prefs.m3uUrl.isBlank() -> Message("Pon la dirección de tu lista IPTV (M3U) en Ajustes.")
         error.isNotBlank() -> Message(error, Bad)
-        channels == null -> Loading()
-        else -> Row(Modifier.fillMaxSize()) {
-            val groups = channels!!.map { it.group }.distinct()
-            LazyColumn(Modifier.width(240.dp).fillMaxHeight().background(JfSurface).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(groups) { g ->
-                    TvButton("$g (${channels!!.count { it.group == g }})", primary = g == group, onClick = { group = g }, modifier = Modifier.fillMaxWidth())
+        chs == null -> Loading()
+        else -> {
+            val groups = chs.map { it.group }.distinct()
+            val grid: @Composable () -> Unit = {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(posterWidth(true)), contentPadding = PaddingValues(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(chs.filter { it.group == group }) { c ->
+                        PosterCard(title = c.name, subtitle = c.group, imageUrl = c.logo, width = posterWidth(true), aspect = 16f / 9f,
+                            onClick = { PlayerActivity.currentSource = null; PlayerActivity.start(ctx, c.url, c.name, null, live = true) })
+                    }
                 }
             }
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(200.dp), contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(channels!!.filter { it.group == group }) { c ->
-                    PosterCard(title = c.name, subtitle = c.group, imageUrl = c.logo, width = 200.dp, aspect = 16f / 9f,
-                        onClick = { PlayerActivity.currentSource = null; PlayerActivity.start(ctx, c.url, c.name, null, live = true) })
+            if (LocalCompact.current) Column(Modifier.fillMaxSize()) {
+                LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(groups) { g -> SelectChip(g, g == group, { group = g }) }
                 }
+                grid()
+            } else Row(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    Modifier.width(250.dp).fillMaxHeight().padding(start = 12.dp, bottom = 12.dp).clip(RoundedCornerShape(16.dp)).background(JfSurface),
+                    contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(groups) { g -> CategoryRow(g, chs.count { it.group == g }, g == group) { group = g } }
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) { grid() }
             }
         }
     }
@@ -376,51 +845,72 @@ fun SearchTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(text) {
         if (text.trim().length < 2) { results = emptyList(); return@LaunchedEffect }
-        kotlinx.coroutines.delay(400)
+        delay(400)
         busy = true
         results = runCatching { api.search(text.trim()) }.getOrDefault(emptyList())
         busy = false
     }
-    Column(Modifier.fillMaxSize().padding(12.dp)) {
-        OutlinedTextField(text, { text = it }, label = { Text("Buscar películas, series, episodios, libros o canales") }, singleLine = true, modifier = Modifier.fillMaxWidth(0.7f))
-        Spacer(Modifier.height(12.dp))
-        if (busy) Text("Buscando…", color = JfMuted)
-        LazyVerticalGrid(columns = GridCells.Adaptive(150.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            items(results) { i ->
-                PosterCard(title = i.name, subtitle = (i.type.let { t -> mapOf("Movie" to "Película", "Series" to "Serie", "Episode" to "Episodio", "Book" to "Libro", "TvChannel" to "Canal")[t] ?: t }) + (subtitleOf(i)?.let { " • $it" } ?: ""),
-                    imageUrl = api.imageUrl(i.id, i.imageTag), onClick = { onOpen(i) })
-            }
+    Column(Modifier.fillMaxSize()) {
+        OutlinedTextField(
+            text, { text = it }, singleLine = true,
+            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            placeholder = { Text("Películas, series, episodios, libros o canales") },
+            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+        )
+        when {
+            busy -> Text("Buscando…", color = JfMuted, modifier = Modifier.padding(16.dp))
+            text.trim().length >= 2 && results.isEmpty() -> Message("Sin resultados")
+            else -> ItemGrid(api, results, onOpen, forceWide = false)
         }
     }
 }
 
 // ===================================================================== ajustes
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsTab(prefs: Prefs, vpn: Boolean, onCheckUpdates: () -> Unit, onLogout: () -> Unit) {
+fun SettingsTab(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () -> Unit, onLogout: () -> Unit) {
     var m3u by remember { mutableStateOf(prefs.m3uUrl) }
     var avisar by remember { mutableStateOf(prefs.avisarSinVpn) }
+    var tvLib by remember { mutableStateOf(prefs.tvLibraryId) }
+    var views by remember { mutableStateOf<List<Item>>(emptyList()) }
     val ctx = LocalContext.current
-    Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Ajustes", color = JfText, fontSize = 28.sp, fontWeight = FontWeight.Black)
-        Box(Modifier.fillMaxWidth(0.8f).clip(RoundedCornerShape(16.dp)).background(JfSurface).padding(18.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Usuario: ${prefs.userName}", color = JfText, fontWeight = FontWeight.Bold)
-                Text("Servidor: ${prefs.server}", color = JfMuted)
-                Text("Código de este aparato: ${prefs.deviceCode}", color = JfText, fontWeight = FontWeight.Bold)
-                Text("Identificador completo: ${prefs.deviceId}", color = JfMuted, fontSize = 12.sp)
-                Text("Versión ${BuildConfig.VERSION_NAME}", color = JfMuted, fontSize = 12.sp)
+    LaunchedEffect(Unit) { views = runCatching { api.views() }.getOrDefault(emptyList()) }
+    val card = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(JfSurface).padding(18.dp)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Ajustes", color = JfText, fontSize = 26.sp, fontWeight = FontWeight.Black)
+        Column(card, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Usuario: ${prefs.userName}", color = JfText, fontWeight = FontWeight.Bold)
+            Text("Servidor: ${prefs.server}", color = JfMuted)
+            Text("Código de este aparato: ${prefs.deviceCode}", color = JfText, fontWeight = FontWeight.Bold)
+            Text("Identificador completo: ${prefs.deviceId}", color = JfMuted, fontSize = 12.sp)
+            Text("Versión ${BuildConfig.VERSION_NAME}", color = JfMuted, fontSize = 12.sp)
+        }
+        Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Chip(if (vpn) "🛡 VPN activa" else "⚠ Sin VPN", if (vpn) Ok else Bad)
+                Spacer(Modifier.width(12.dp))
+                Text("Avisar al abrir si no hay VPN", color = JfText, modifier = Modifier.weight(1f))
+                Switch(checked = avisar, onCheckedChange = { avisar = it; prefs.avisarSinVpn = it })
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Chip(if (vpn) "🛡 VPN activa" else "⚠ Sin VPN", if (vpn) Ok else Bad)
-            Text("Avisar al abrir si no hay VPN", color = JfText)
-            Switch(checked = avisar, onCheckedChange = { avisar = it; prefs.avisarSinVpn = it })
+        Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Biblioteca de «TV en directo»", color = JfText, fontWeight = FontWeight.Bold)
+            Text("Sus carpetas se enseñan como categorías de canales.", color = JfMuted, fontSize = 13.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SelectChip("Detectar sola", tvLib.isBlank(), { tvLib = ""; prefs.tvLibraryId = "" })
+                views.forEach { v -> SelectChip(v.name, v.id == tvLib, { tvLib = v.id; prefs.tvLibraryId = v.id }) }
+            }
         }
-        OutlinedTextField(m3u, { m3u = it }, label = { Text("Lista IPTV (URL M3U o get.php de Xtream con type=m3u_plus)") }, singleLine = true, modifier = Modifier.fillMaxWidth(0.8f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Lista IPTV", color = JfText, fontWeight = FontWeight.Bold)
+            OutlinedTextField(m3u, { m3u = it }, label = { Text("URL M3U o get.php de Xtream con type=m3u_plus") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
             TvButton("Guardar lista IPTV", onClick = { prefs.m3uUrl = m3u; Toast.makeText(ctx, "Lista guardada", Toast.LENGTH_SHORT).show() })
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TvButton("Buscar actualización", primary = false, onClick = onCheckUpdates)
             TvButton("Cerrar sesión", primary = false, onClick = onLogout)
         }
+        Spacer(Modifier.height(20.dp))
     }
 }

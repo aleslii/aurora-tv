@@ -54,7 +54,7 @@ class JellyfinApi(private val prefs: Prefs) {
 
     private fun mensajeError(code: Int, text: String) = when (code) {
         401 -> "Usuario o contraseña incorrectos, o la sesión ha caducado."
-        403 -> "Este dispositivo no está autorizado para este usuario. Pide al administrador que lo autorice (código ${prefs.deviceCode})."
+        403 -> "El servidor no permite esta acción a tu usuario (403)."
         404 -> "No se encuentra en el servidor."
         else -> "Error $code del servidor ${text.take(120)}"
     }
@@ -77,7 +77,12 @@ class JellyfinApi(private val prefs: Prefs) {
 
     suspend fun login(user: String, pass: String) {
         val body = JSONObject().put("Username", user).put("Pw", pass).toString()
-        val j = JSONObject(call("POST", "/Users/AuthenticateByName", body))
+        val j = try {
+            JSONObject(call("POST", "/Users/AuthenticateByName", body))
+        } catch (e: ApiException) {
+            if (e.code == 403) throw ApiException(403, "Este dispositivo no está autorizado para este usuario. Pide al administrador que lo autorice (código ${prefs.deviceCode}).")
+            throw e
+        }
         prefs.token = j.getString("AccessToken")
         prefs.userId = j.getJSONObject("User").getString("Id")
         prefs.userName = j.getJSONObject("User").optString("Name", user)
@@ -107,16 +112,21 @@ class JellyfinApi(private val prefs: Prefs) {
             container = o.optString("Container", "").ifBlank { null },
             genres = if (genres != null) (0 until genres.length()).map { genres.optString(it) } else emptyList(),
             resumeTicks = ud?.optLong("PlaybackPositionTicks", 0L) ?: 0L,
-            played = ud?.optBoolean("Played", false) ?: false
+            played = ud?.optBoolean("Played", false) ?: false,
+            collectionType = o.optString("CollectionType", "").ifBlank { null },
+            isFolder = o.optBoolean("IsFolder", false),
+            childCount = if (o.has("ChildCount")) o.optInt("ChildCount") else null,
+            imageAspect = if (o.has("PrimaryImageAspectRatio")) o.optDouble("PrimaryImageAspectRatio") else null
         )
     }
 
     private fun parseItems(text: String): List<Item> {
-        val arr: JSONArray = JSONObject(text).optJSONArray("Items") ?: JSONArray()
+        val t = text.trim()
+        val arr: JSONArray = if (t.startsWith("[")) JSONArray(t) else JSONObject(t).optJSONArray("Items") ?: JSONArray()
         return (0 until arr.length()).map { parseItem(arr.getJSONObject(it)) }
     }
 
-    private val fields = "Overview,Genres,ProductionYear,OfficialRating,CommunityRating,RunTimeTicks,Container"
+    private val fields = "Overview,Genres,ProductionYear,OfficialRating,CommunityRating,RunTimeTicks,Container,PrimaryImageAspectRatio,ChildCount"
 
     suspend fun items(types: String, sort: String = "SortName", order: String = "Ascending", limit: Int = 300, search: String? = null): List<Item> {
         var q = "/Users/$userId/Items?Recursive=true&IncludeItemTypes=$types&SortBy=$sort&SortOrder=$order&Limit=$limit&Fields=$fields&ImageTypeLimit=1&EnableTotalRecordCount=false"
@@ -125,6 +135,30 @@ class JellyfinApi(private val prefs: Prefs) {
     }
 
     suspend fun latest(types: String): List<Item> = items(types, "DateCreated", "Descending", 30)
+
+    /** Bibliotecas del usuario (las mismas que ve en Jellyfin, en su orden). */
+    suspend fun views(): List<Item> = parseItems(call("GET", "/Users/$userId/Views?Fields=$fields"))
+
+    /** Contenido directo de una carpeta o biblioteca (carpetas primero, luego por nombre). */
+    suspend fun children(parentId: String, limit: Int = 2000): List<Item> =
+        parseItems(call("GET", "/Users/$userId/Items?ParentId=$parentId&SortBy=SortName&SortOrder=Ascending&Limit=$limit&Fields=$fields&ImageTypeLimit=1&EnableTotalRecordCount=false"))
+            .sortedWith(compareByDescending<Item> { it.isBrowsable })
+
+    /** Todo lo que hay dentro (sin carpetas), opcionalmente de unos tipos concretos. */
+    suspend fun descendants(parentId: String, types: String? = null, limit: Int = 3000): List<Item> {
+        var q = "/Users/$userId/Items?ParentId=$parentId&Recursive=true&IsFolder=false&SortBy=SortName&SortOrder=Ascending&Limit=$limit&Fields=$fields&ImageTypeLimit=1&EnableTotalRecordCount=false"
+        if (types != null) q = q.replace("&IsFolder=false", "") + "&IncludeItemTypes=$types"
+        return parseItems(call("GET", q))
+    }
+
+    /** Recién añadido en una biblioteca (igual que la pantalla de inicio de Jellyfin). */
+    suspend fun latestIn(parentId: String, limit: Int = 24): List<Item> =
+        parseItems(call("GET", "/Users/$userId/Items/Latest?ParentId=$parentId&Limit=$limit&Fields=$fields&ImageTypeLimit=1"))
+            .distinctBy { it.id }
+
+    /** Siguiente episodio de las series que se están viendo. */
+    suspend fun nextUp(): List<Item> =
+        parseItems(call("GET", "/Shows/NextUp?userId=$userId&Limit=20&Fields=$fields"))
 
     suspend fun resume(): List<Item> =
         parseItems(call("GET", "/Users/$userId/Items/Resume?Limit=20&MediaTypes=Video&Fields=$fields"))
@@ -138,7 +172,7 @@ class JellyfinApi(private val prefs: Prefs) {
     suspend fun liveChannels(): List<Item> =
         parseItems(call("GET", "/LiveTv/Channels?userId=$userId&EnableImages=true&SortBy=SortName&Limit=1000"))
 
-    suspend fun search(text: String): List<Item> = items("Movie,Series,Episode,Book,TvChannel", search = text, limit = 100)
+    suspend fun search(text: String): List<Item> = items("Movie,Series,Episode,Book,TvChannel,Video,BoxSet", search = text, limit = 100)
 
     fun imageUrl(id: String, tag: String?, type: String = "Primary", height: Int = 450): String? =
         if (tag == null) null else "$server/Items/$id/Images/$type?tag=$tag&maxHeight=$height&quality=90"
