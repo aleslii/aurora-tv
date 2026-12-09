@@ -69,6 +69,7 @@ object Memoria {
  */
 enum class Orden(val etiqueta: String, val servidor: String) {
     NOMBRE("Nombre", "SortName"),
+    EPISODIO("Temporada y episodio", "ParentIndexNumber,IndexNumber,SortName"),
     ESTRENO("Fecha de estreno", "PremiereDate,ProductionYear,SortName"),
     ANADIDO("Fecha en que se añadió", "DateCreated,SortName"),
     VALORACION("Valoración de la comunidad", "CommunityRating,SortName"),

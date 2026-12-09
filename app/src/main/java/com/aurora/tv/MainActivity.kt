@@ -86,7 +86,6 @@ import com.aurora.tv.ui.Ok
 import com.aurora.tv.ui.SearchTab
 import com.aurora.tv.ui.SeriesScreen
 import com.aurora.tv.ui.SettingsTab
-import com.aurora.tv.ui.openBook
 import com.aurora.tv.ui.playItem
 import kotlinx.coroutines.launch
 
@@ -228,6 +227,11 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
         saver = listSaver<SnapshotStateList<Item>, Item>(save = { it.toList() }, restore = { it.toMutableStateList() })
     ) { mutableStateListOf<Item>() }
     var hayCanales by rememberSaveable { mutableStateOf(true) }
+    var avisoVpnTv by remember { mutableStateOf(false) }
+    // Aviso grande al entrar en TV: siempre que no haya VPN, como se pidió
+    LaunchedEffect(destName) {
+        if (destName == Dest.TV.name && !Vpn.activa(ctx)) avisoVpnTv = true
+    }
     LaunchedEffect(Unit) {
         hayCanales = hayTv(api, prefs)
         if (!hayCanales && destName == Dest.TV.name) destName = Dest.INICIO.name
@@ -239,11 +243,28 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
 
     val open: (Item) -> Unit = { i ->
         when {
-            i.type == "Book" -> openBook(ctx, api, i)
+            // Los libros también tienen su ficha: carátula, de qué van y botón de leer
+            i.type == "Book" -> stack.add(i)
             i.type == "Season" -> {}
             else -> stack.add(i)
         }
     }
+
+    if (avisoVpnTv) AlertDialog(
+        onDismissRequest = { avisoVpnTv = false },
+        icon = { Icon(Icons.Rounded.Warning, null, tint = Bad, modifier = Modifier.size(42.dp)) },
+        title = { Text("Sin VPN", fontWeight = FontWeight.Black, fontSize = 26.sp) },
+        text = {
+            Text(
+                "Tu conexión NO va por una VPN.
+
+Para ver los canales conviene encenderla antes: " +
+                    "sin ella, tu operador ve lo que estás viendo.",
+                fontSize = 16.sp, lineHeight = 22.sp
+            )
+        },
+        confirmButton = { TextButton(onClick = { avisoVpnTv = false }) { Text("Lo he entendido", fontSize = 16.sp) } }
+    )
 
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
     BackHandler(enabled = stack.isEmpty() && dest != Dest.INICIO) { destName = Dest.INICIO.name }

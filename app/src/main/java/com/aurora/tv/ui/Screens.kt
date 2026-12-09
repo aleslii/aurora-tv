@@ -91,11 +91,13 @@ import com.aurora.tv.BuildConfig
 import com.aurora.tv.DeviceCaps
 import com.aurora.tv.Item
 import com.aurora.tv.JellyfinApi
+import com.aurora.tv.LectorActivity
 import com.aurora.tv.M3u
 import com.aurora.tv.M3uChannel
 import com.aurora.tv.MediaSource
 import com.aurora.tv.PlayerActivity
 import com.aurora.tv.Prefs
+import com.aurora.tv.Vpn
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -148,8 +150,12 @@ fun esNuevo(i: Item): Boolean {
     }.getOrDefault(false)
 }
 
-/** Un canal del plugin viene como «04 · AXN SD  ▶ Programa de ahora». */
-fun esCanal(i: Item): Boolean = i.type == "TvChannel" || i.name.contains("▶")
+/**
+ * ¿Es un canal? Se sabe porque viene de la biblioteca de canales (se marca al cargarlo), no
+ * por el nombre: hay canales sin programación y antes se colaban como si fueran películas,
+ * con la carátula recortada y sin su formato.
+ */
+fun esCanal(i: Item): Boolean = i.canalTv || i.type == "TvChannel" || i.name.contains("▶")
 
 fun nombreCanal(i: Item): String = i.name.substringBefore("▶").trim().trimEnd('·', ' ')
 
@@ -199,6 +205,58 @@ fun BackHeader(title: String, onBack: (() -> Unit)?, trailing: @Composable () ->
         Text(title, color = Color.White, fontSize = if (LocalCompact.current) 20.sp else 24.sp, fontWeight = FontWeight.Black,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         trailing()
+    }
+}
+
+/**
+ * ¿Esta carpeta es el teclado del PIN del plugin? Viene como un montón de «carpetas» que se
+ * llaman 0, 1, 2… En vez de pintarlas como carátulas (que quedaba horrible) se dibuja un
+ * teclado numérico de verdad.
+ */
+fun esTeclado(lista: List<Item>): Boolean =
+    lista.count { it.name.trim().length == 1 && it.name.trim()[0].isDigit() } >= 8
+
+/** Teclado numérico para el PIN de adultos: teclas grandes y lo demás debajo. */
+@Composable
+fun Teclado(lista: List<Item>, titulo: String, onPulsar: (Item) -> Unit) {
+    val teclas = lista.filter { it.name.trim().length == 1 && it.name.trim()[0].isDigit() }
+        .sortedBy { it.name.trim() }
+    val otras = lista - teclas.toSet()
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Teclea tu PIN", color = JfText, fontSize = 22.sp, fontWeight = FontWeight.Black)
+        if (titulo.isNotBlank()) Text(titulo, color = JfMuted, fontSize = 15.sp, letterSpacing = 3.sp)
+        Spacer(Modifier.height(4.dp))
+        // 1..9 en tres filas y el 0 debajo, como el teclado de un móvil
+        val orden = (teclas.filter { it.name.trim() != "0" } + teclas.filter { it.name.trim() == "0" })
+        orden.chunked(3).forEach { fila ->
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                fila.forEach { t -> Tecla(t.name.trim()) { onPulsar(t) } }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            otras.forEach { o -> TvButton(o.name, primary = o.name.contains("Entrar", true), onClick = { onPulsar(o) }) }
+        }
+    }
+}
+
+@Composable
+private fun Tecla(numero: String, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        Modifier.size(84.dp).clip(shape)
+            .then(if (focused) Modifier.background(JfGradient) else Modifier.background(JfSurface2))
+            .then(if (focused) Modifier.border(3.dp, Color.White, shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(numero, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
     }
 }
 
@@ -621,6 +679,9 @@ fun Browser(
             error.isNotBlank() -> Message(error, Bad)
             l == null -> Loading()
             l.isEmpty() -> Message("Esta carpeta está vacía")
+            esTeclado(l) -> Teclado(l, if (path.isEmpty()) "" else path.joinToString(" ") { it.name }) { i ->
+                if (i.isBrowsable) path.add(i) else onOpen(i)
+            }
             else -> {
                 // Los filtros solo salen si hay algo que filtrar (no en una lista de solo carpetas)
                 if (l.any { !it.isBrowsable }) BarraFiltros(l, filtro.value) { filtro.value = it }
@@ -769,7 +830,9 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onOpen: (Item) -> Unit) {
     val cat = cats?.firstOrNull { it.id == catId } ?: cats?.firstOrNull()
     LaunchedEffect(lib.id) {
         try {
-            val ch = Memoria.listas["tv:" + lib.id] ?: api.children(lib.id).also { Memoria.listas["tv:" + lib.id] = it }
+            val ch = Memoria.listas["tv:" + lib.id]
+                ?: api.children(lib.id).map { it.copy(canalTv = !it.isBrowsable) }
+                    .also { Memoria.listas["tv:" + lib.id] = it }
             cats = ch.filter { it.isBrowsable }
             sueltos = ch.filter { !it.isBrowsable }
             if (ch.none { it.isBrowsable }) channels = sueltos
@@ -781,8 +844,9 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onOpen: (Item) -> Unit) {
         val c = cat ?: return@LaunchedEffect
         channels = Memoria.listas[c.id]
         if (channels == null) {
-            channels = runCatching { api.descendants(c.id).also { Memoria.listas[c.id] = it } }
-                .getOrElse { error = it.message ?: "Error"; emptyList() }
+            channels = runCatching {
+                api.descendants(c.id).map { it.copy(canalTv = true) }.also { Memoria.listas[c.id] = it }
+            }.getOrElse { error = it.message ?: "Error"; emptyList() }
         }
     }
     val grid: @Composable () -> Unit = {
@@ -790,6 +854,7 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onOpen: (Item) -> Unit) {
         when {
             l == null -> Loading()
             l.isEmpty() -> Message("No hay canales en esta categoría")
+            esTeclado(l) -> Teclado(l, "") { i -> onOpen(i) }
             // Canales en vertical, tipo póster, con el logo entero dentro de la tarjeta
             else -> ItemGrid(api, l, onOpen, forceWide = false, clave = cat?.id)
         }
@@ -905,9 +970,14 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
     var fail by remember { mutableStateOf("") }
     var ficha by remember { mutableStateOf(JellyfinApi.Ficha()) }
     var listasAbierto by remember { mutableStateOf(false) }
+    var avisoVpn by remember { mutableStateOf(false) }
     val playFocus = remember { FocusRequester() }
     val canal = esCanal(item)
+    val libro = item.type == "Book"
+    // La carátula del canal y la portada del libro se ven ENTERAS, no recortadas
+    val ajustar = canal || libro
     LaunchedEffect(item.id) {
+        if (libro) return@LaunchedEffect
         try {
             val m = api.playbackInfo(item.id)
             ms = m
@@ -918,6 +988,17 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
     }
     LaunchedEffect(item.id) { if (!canal) ficha = api.ficha(item.id) }
     if (listasAbierto) DialogoListas(api, item) { listasAbierto = false }
+    if (avisoVpn) AlertDialog(
+        onDismissRequest = { avisoVpn = false },
+        title = { Text("Sin VPN", fontWeight = FontWeight.Black, fontSize = 24.sp) },
+        text = { Text("Vas a abrir un canal y tu conexión no va por una VPN.", fontSize = 16.sp, lineHeight = 22.sp) },
+        confirmButton = {
+            TextButton(onClick = { avisoVpn = false; scope.launch { playItem(ctx, api, item, false, onProblem) } }) {
+                Text("Ver igualmente")
+            }
+        },
+        dismissButton = { TextButton(onClick = { avisoVpn = false }) { Text("Cancelar") } }
+    )
     LaunchedEffect(Unit) { if (isTv) { delay(150); runCatching { playFocus.requestFocus() } } }
 
     val back = api.backdropUrl(item) ?: api.imageUrl(item.id, item.imageTag, height = 1080)
@@ -948,9 +1029,23 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
         ))
         Spacer(Modifier.height(18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TvButton(if (canal) "Ver el canal" else if (resume) "Continuar" else "Reproducir", icon = Icons.Rounded.PlayArrow,
+            TvButton(
+                when {
+                    libro -> "Leer"
+                    canal -> "Ver el canal"
+                    resume -> "Continuar"
+                    else -> "Reproducir"
+                },
+                icon = Icons.Rounded.PlayArrow,
                 modifier = Modifier.focusRequester(playFocus),
-                onClick = { scope.launch { playItem(ctx, api, item, false, onProblem) } })
+                onClick = {
+                    when {
+                        libro -> LectorActivity.abrir(ctx, api.downloadUrl(item.id), item.name, item.id, item.container ?: "epub")
+                        // Pedir un canal sin VPN: se avisa antes, en grande
+                        canal && !Vpn.activa(ctx) -> avisoVpn = true
+                        else -> scope.launch { playItem(ctx, api, item, false, onProblem) }
+                    }
+                })
             if (resume && !canal) TvButton("Desde el principio", icon = Icons.Rounded.Replay, primary = false,
                 onClick = { scope.launch { playItem(ctx, api, item, true, onProblem) } })
             if (!canal) TvButton("Añadir a una lista", icon = Icons.Rounded.PlaylistAdd, primary = false,
@@ -965,6 +1060,11 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
         Spacer(Modifier.height(16.dp))
         val c = check
         when {
+            // En un libro no hay códecs que comprobar: se abre y ya
+            libro -> Text(
+                "Se abre en AURA" + (item.container?.let { " · ${it.uppercase()}" } ?: ""),
+                color = JfMuted, fontSize = 13.sp
+            )
             fail.isNotBlank() -> Text(fail, color = Bad, fontSize = 13.sp)
             c == null -> Text("Comprobando el fichero…", color = JfMuted, fontSize = 13.sp)
             else -> {
@@ -1008,8 +1108,8 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
                 Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                     if (back != null) AsyncImage(
                         back, null,
-                        contentScale = if (canal) ContentScale.Fit else ContentScale.Crop,
-                        modifier = if (canal) Modifier.fillMaxSize().padding(28.dp) else Modifier.fillMaxSize()
+                        contentScale = if (ajustar) ContentScale.Fit else ContentScale.Crop,
+                        modifier = if (ajustar) Modifier.fillMaxSize().padding(28.dp) else Modifier.fillMaxSize()
                     )
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x33101010), Color(0x00101010), JfBg))))
                     Box(Modifier.padding(12.dp)) { RoundIconButton(Icons.Rounded.ArrowBack, "Volver", onBack) }
@@ -1020,8 +1120,8 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
             // TV / tableta: imagen de fondo y datos a la izquierda
             if (back != null) AsyncImage(
                 back, null,
-                contentScale = if (canal) ContentScale.Fit else ContentScale.Crop,
-                modifier = if (canal) Modifier.fillMaxSize().padding(60.dp) else Modifier.fillMaxSize()
+                contentScale = if (ajustar) ContentScale.Fit else ContentScale.Crop,
+                modifier = if (ajustar) Modifier.fillMaxSize().padding(60.dp) else Modifier.fillMaxSize()
             )
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF5101010), Color(0xD9101010), Color(0x33101010)))))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x00101010), Color(0x00101010), Color(0xCC101010)))))

@@ -205,6 +205,16 @@ class PlayerActivity : ComponentActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                // 0) «Te has quedado atrás del directo»: no es un fallo de verdad. Pasa cuando el
+                //    canal se adelanta mientras el aparato iba cargando. Se salta al directo y ya.
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    aviso.text = "Volviendo al directo…"
+                    aviso.visibility = View.VISIBLE
+                    p.seekToDefaultPosition()
+                    p.prepare()
+                    p.playWhenReady = true
+                    return
+                }
                 // 1) ¿Se arregla pidiendo el canal de otra forma? (HLS -> TS)
                 if (cambiaDeFormato(error, "fallo de reproducción")) return
                 // 2) En directo no se rinde: se reconecta solo, hasta 6 veces
@@ -439,6 +449,7 @@ class PlayerActivity : ComponentActivity() {
         PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
         PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
         PlaybackException.ERROR_CODE_DECODING_FAILED,
+        PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW,
         PlaybackException.ERROR_CODE_TIMEOUT -> true
         else -> false
     }
@@ -592,7 +603,7 @@ class PlayerActivity : ComponentActivity() {
             appendLine("  Cambios:      $cambiosDeFormato")
             appendLine("  Reconexiones: $reconexiones")
             appendLine()
-            appendLine("VÍDEO")
+            appendLine("VÍDEO · medido ahora en este aparato")
             appendLine("  Códec:        ${Motor.nombreCodec(v)}")
             appendLine("  Imagen:       ${Motor.resolucion(v)}")
             appendLine("  Rango:        ${Motor.hdr(v)}")
@@ -600,7 +611,7 @@ class PlayerActivity : ComponentActivity() {
             appendLine("  Decodifica:   ${Motor.tipoDeDecodificador(decVideo)}")
             appendLine("  Perdidos:     $perdidos fotogramas")
             appendLine()
-            appendLine("AUDIO")
+            appendLine("AUDIO · medido ahora en este aparato")
             appendLine("  Códec:        ${Motor.nombreCodec(a)}")
             appendLine("  Canales:      ${Motor.canales(a?.channelCount ?: Format.NO_VALUE)}")
             appendLine("  Idioma:       ${Motor.idioma(a).ifBlank { "sin indicar" }}")
@@ -608,7 +619,7 @@ class PlayerActivity : ComponentActivity() {
             appendLine("  Decodifica:   ${Motor.tipoDeDecodificador(decAudio)}")
             appendLine("  Pistas:       $audios de audio · $subs de subtítulos")
             appendLine()
-            appendLine("LO QUE DICE EL PANEL")
+            appendLine("LO QUE EL PLUGIN TIENE ANALIZADO")
             appendLine("  ${Motor.loQueDeclara(currentSource)}")
             appendLine()
             appendLine("RED Y BUFFER")

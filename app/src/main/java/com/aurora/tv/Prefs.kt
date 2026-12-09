@@ -30,6 +30,10 @@ class Prefs(context: Context) {
         get() = p.getBoolean("avisarSinVpn", true)
         set(v) = p.edit().putBoolean("avisarSinVpn", v).apply()
 
+    /** Por qué capítulo iba cada libro, para seguir donde se dejó. */
+    fun porDondeIba(libro: String): Int = p.getInt("libro_$libro", 0)
+    fun guardaPorDonde(libro: String, capitulo: Int) = p.edit().putInt("libro_$libro", capitulo).apply()
+
     /** Idioma que se elige solo para el audio y los subtítulos (código ISO: spa, eng…). */
     var audioIdioma: String
         get() = p.getString("audioIdioma", "spa") ?: "spa"

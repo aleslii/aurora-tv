@@ -31,6 +31,8 @@ data class Item(
     val resumeTicks: Long = 0L,
     val played: Boolean = false,
     val favorite: Boolean = false,
+    /** Canal de televisión: se marca al cargarlo, no se adivina por el nombre. */
+    val canalTv: Boolean = false,
     /** movies, tvshows, books, livetv… (solo en bibliotecas) */
     val collectionType: String? = null,
     val isFolder: Boolean = false,
