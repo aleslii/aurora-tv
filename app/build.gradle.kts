@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.aurora.tv"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.aurora.tv"
@@ -69,8 +69,13 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("androidx.media3:media3-exoplayer:1.4.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
-    implementation("androidx.media3:media3-ui:1.4.1")
+    // Reproductor: media3 al día
+    implementation("androidx.media3:media3-exoplayer:1.9.0")
+    implementation("androidx.media3:media3-exoplayer-hls:1.9.0")
+    implementation("androidx.media3:media3-ui:1.9.0")
+    // Decodificadores FFmpeg dentro de la app (AC3, E-AC3, DTS, TrueHD, MP2…): es lo que hace
+    // que ningún canal se quede sin sonido sin pedirle al servidor que convierta nada.
+    // Compilación de Jellyfin para media3, en Maven Central.
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }

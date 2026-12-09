@@ -19,6 +19,15 @@ object DeviceCaps {
 
     data class Result(val ok: Boolean, val problemas: List<String>, val resumen: String)
 
+    /**
+     * Audios que AURA decodifica ella misma con FFmpeg aunque el aparato no sepa (es lo que
+     * hace IPTV Smarters). Por eso ya no se para la reproducción por culpa del audio.
+     */
+    private val FFMPEG_AUDIO = setOf(
+        "ac3", "eac3", "truehd", "mlp", "dts", "dts-hd", "dtshd", "mp2", "mp3", "aac",
+        "flac", "alac", "opus", "vorbis", "pcm", "pcm_s16le", "pcm_s24le", "pcm_mulaw", "pcm_alaw"
+    )
+
     private fun videoMime(codec: String?): String? = when (codec?.lowercase()) {
         "h264", "avc" -> "video/avc"
         "hevc", "h265" -> "video/hevc"
@@ -121,12 +130,14 @@ object DeviceCaps {
             }
             if (!ok) p.add("La pantalla o el aparato no admite ${ms.hdrLabel.ifBlank { hdr }}: se vería con los colores mal.")
         }
-        // Audio: vale si hay decodificador o si se puede pasar tal cual al amplificador (passthrough)
+        // Audio: vale si lo decodifica el aparato, si se pasa tal cual al amplificador
+        // (passthrough) o si lo puede decodificar FFmpeg dentro de la propia app.
         val am = audioMime(ms.audioCodec)
         if (am != null) {
             val caps = AudioCapabilities.getCapabilities(context)
             val pass = am.second?.let { caps.supportsEncoding(it) } ?: false
-            if (!hasDecoder(am.first) && !pass) p.add("No se puede reproducir el audio ${ms.audioCodec!!.uppercase()}${ms.audioChannels?.let { " $it canales" } ?: ""} (ni decodificarlo ni pasarlo al amplificador).")
+            if (!hasDecoder(am.first) && !pass && !FFMPEG_AUDIO.contains((ms.audioCodec ?: "").lowercase()))
+                p.add("No se puede reproducir el audio ${ms.audioCodec!!.uppercase()}${ms.audioChannels?.let { " $it canales" } ?: ""} (ni decodificarlo ni pasarlo al amplificador).")
         }
         val res = listOfNotNull(
             ms.resolutionLabel.ifBlank { null },
