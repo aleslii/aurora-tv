@@ -108,12 +108,18 @@ import kotlinx.coroutines.launch
 
 // ===================================================================== reproducir (siempre directo)
 /** Pide la fuente, comprueba el aparato y, si puede, reproduce. Si no, avisa y NO reproduce. */
-suspend fun playItem(ctx: Context, api: JellyfinApi, item: Item, fromStart: Boolean, onProblem: (String) -> Unit, live: Boolean = item.type == "TvChannel") {
+suspend fun playItem(ctx: Context, api: JellyfinApi, item: Item, fromStart: Boolean, onProblem: (Incompatibilidad) -> Unit, live: Boolean = item.type == "TvChannel") {
     try {
         val ms = api.playbackInfo(item.id)
         val r = DeviceCaps.check(ctx, ms)
         if (!r.ok) {
-            onProblem("${r.resumen}\n\n" + r.problemas.joinToString("\n") { "• $it" } + "\n\nNo se reproduce y no se pide al servidor que lo convierta.")
+            onProblem(
+                Incompatibilidad(
+                    que = if (item.seriesName != null) "${item.seriesName} · ${item.name}" else item.name,
+                    resumen = r.resumen,
+                    puntos = r.problemas
+                )
+            )
             return
         }
         PlayerActivity.currentSource = ms
@@ -123,7 +129,7 @@ suspend fun playItem(ctx: Context, api: JellyfinApi, item: Item, fromStart: Bool
         val url = remote ?: api.directStreamUrl(item.id, ms)
         PlayerActivity.start(ctx, url, title, item.id, live = live, startMs = if (fromStart || live) 0L else item.resumeTicks / 10_000)
     } catch (e: Exception) {
-        onProblem(e.message ?: "No se ha podido abrir.")
+        onProblem(Incompatibilidad(item.name, "No se ha podido abrir", listOfNotNull(e.message)))
     }
 }
 
@@ -1100,7 +1106,7 @@ private fun DialogoListas(api: JellyfinApi, item: Item, onCerrar: () -> Unit) {
 
 // ===================================================================== ficha (película / episodio / vídeo)
 @Composable
-fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBack: () -> Unit) {
+fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (Incompatibilidad) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val isTv = LocalIsTv.current

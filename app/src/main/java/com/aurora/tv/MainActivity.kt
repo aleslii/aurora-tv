@@ -36,7 +36,9 @@ import com.aurora.tv.ui.ListasTab
 import com.aurora.tv.ui.LocalCompact
 import com.aurora.tv.ui.LocalIsTv
 import com.aurora.tv.ui.AvisoEnPantalla
+import com.aurora.tv.ui.Incompatibilidad
 import com.aurora.tv.ui.Marca
+import com.aurora.tv.ui.PanelIncompatible
 import com.aurora.tv.ui.RoundIconButton
 import com.aurora.tv.ui.TvTab
 import com.aurora.tv.ui.JfMuted
@@ -241,8 +243,8 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
         hayCanales = hayTv(api, prefs)
         if (!hayCanales && destName == Dest.TV.name) destName = Dest.INICIO.name
     }
-    var problem by remember { mutableStateOf("") }
-    val showProblem: (String) -> Unit = { problem = it }
+    var problem by remember { mutableStateOf<Incompatibilidad?>(null) }
+    val showProblem: (Incompatibilidad) -> Unit = { problem = it }
     val pop: () -> Unit = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     val go: (Dest) -> Unit = { d -> stack.clear(); destName = d.name }
 
@@ -325,14 +327,7 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
         }
     }
 
-    if (problem.isNotBlank()) {
-        M3AlertDialog(
-            onDismissRequest = { problem = "" },
-            title = { Text("No se puede reproducir en este aparato") },
-            text = { Text(problem) },
-            confirmButton = { TextButton(onClick = { problem = "" }) { Text("Aceptar") } }
-        )
-    }
+    problem?.let { p -> PanelIncompatible(p) { problem = null } }
 }
 
 /** Marca de AURA: cuadrado con el degradado de Jellyfin y un triángulo de reproducir. */
