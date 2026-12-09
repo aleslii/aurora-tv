@@ -18,7 +18,14 @@ val Ok = Color(0xFF2ECC71)
 val Bad = Color(0xFFE74C3C)
 val Warn = Color(0xFFF5A623)
 
+/** Para las valoraciones: el dorado de las estrellas. */
+val Oro = Color(0xFFF5C518)
+/** Para los datos técnicos (4K, HDR, Dolby) y los rótulos de calidad. */
+val Tecnico = Color(0xFF7CE0FF)
+
 val JfGradient = Brush.linearGradient(listOf(JfPurple, JfBlue))
+/** Degradado más largo, para la marca y los fondos grandes. */
+val JfGradientLargo = Brush.linearGradient(listOf(JfPurple, JfBlue, Tecnico))
 
 @Composable
 fun AuroraTheme(content: @Composable () -> Unit) {

@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -37,6 +39,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -56,6 +62,12 @@ fun PosterCard(
     progress: Float = 0f,
     /** Para logos de canal: se ve entero dentro de la tarjeta en vez de recortarse. */
     entera: Boolean = false,
+    /** Carpeta: en vez de un rótulo feo, un iconito discreto con lo que lleva dentro. */
+    carpeta: Boolean = false,
+    cuantos: Int? = null,
+    /** Valoración, en dorado, como en las fichas de cine. */
+    nota: Double? = null,
+    nuevo: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -86,15 +98,39 @@ fun PosterCard(
             } else {
                 Text(title, color = JfMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center).padding(8.dp), maxLines = 4)
             }
-            if (badge != null) {
-                Text(
+            // Esquina de arriba a la derecha: carpeta con su cuenta, o el rótulo que toque
+            Row(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (nuevo) Text(
+                    "NUEVO", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Black,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(JfGradient).padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+                if (carpeta) Row(
+                    Modifier.clip(RoundedCornerShape(50)).background(Color(0xB3000000)).padding(horizontal = 7.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Folder, null, tint = Color.White, modifier = Modifier.size(12.dp))
+                    if (cuantos != null && cuantos > 0) {
+                        Spacer(Modifier.width(4.dp))
+                        Text("$cuantos", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                } else if (badge != null) Text(
                     badge, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(6.dp)).background(JfGradient).padding(horizontal = 6.dp, vertical = 2.dp)
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Ok).padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
+            // Nota de la comunidad abajo a la izquierda, en dorado
+            if (nota != null && nota > 0 && progress <= 0f) Row(
+                Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(50))
+                    .background(Color(0xA6000000)).padding(horizontal = 7.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("★", color = Oro, fontSize = 10.sp)
+                Spacer(Modifier.width(3.dp))
+                Text("%.1f".format(nota), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
             if (progress > 0f) {
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x66000000))) {
-                    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).padding(vertical = 2.dp).background(JfBlue))
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x73000000))) {
+                    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(4.dp).background(JfGradient))
                 }
             }
         }
@@ -187,8 +223,44 @@ fun Message(text: String, color: Color = JfMuted) {
 @Composable
 fun Pills(items: List<String>) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.filter { it.isNotBlank() }.forEach { Chip(it, Color(0xCC2A2A2A)) }
+        items.filter { it.isNotBlank() }.forEach { texto ->
+            // Cada dato con su color, como en las fichas de Jellyfin: la nota en dorado, la
+            // edad recuadrada, los datos técnicos en azul claro y el resto en gris.
+            when {
+                texto.startsWith("★") -> Pastilla(texto, Oro, borde = true)
+                texto.startsWith("EN DIRECTO") -> Pastilla(texto, Bad, relleno = true)
+                texto.contains("4K") || texto.contains("HDR") || texto.contains("Dolby") -> Pastilla(texto, Tecnico, borde = true)
+                EDADES.any { texto.startsWith(it) } || texto.matches(Regex("""[A-Z]{1,3}-?\d{1,2}""")) -> Pastilla(texto, JfMuted, borde = true)
+                else -> Pastilla(texto, JfText)
+            }
+        }
     }
+}
+
+private val EDADES = listOf("TP", "APTA", "NR", "PG", "R", "ES-", "+")
+
+/** Pastilla de dato: rellena, con borde de color o lisa. */
+@Composable
+fun Pastilla(texto: String, color: Color, borde: Boolean = false, relleno: Boolean = false) {
+    val shape = RoundedCornerShape(50)
+    Text(
+        texto,
+        color = if (relleno) Color.White else color,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier
+            .clip(shape)
+            .then(
+                when {
+                    relleno -> Modifier.background(color)
+                    borde -> Modifier.background(Color(0x40000000)).border(1.dp, color.copy(alpha = 0.7f), shape)
+                    else -> Modifier.background(Color(0xCC2A2A2A))
+                }
+            )
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+    )
 }
 
 /**
@@ -197,21 +269,31 @@ fun Pills(items: List<String>) {
  */
 @Composable
 fun Marca(grande: Boolean = false, color: Color = Color.White) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    val blanca = color == Color.White
+    Column(horizontalAlignment = Alignment.Start) {
         Text(
             "AURA",
-            color = color,
-            fontSize = if (grande) 52.sp else 22.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = if (grande) 14.sp else 5.sp,
+            style = TextStyle(
+                brush = if (blanca) SolidColor(Color.White) else JfGradient,
+                fontSize = if (grande) 54.sp else 23.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = if (grande) 16.sp else 6.sp,
+                shadow = if (blanca) Shadow(Color(0x55000000), Offset(0f, 3f), 10f) else null
+            ),
             maxLines = 1
         )
-        Spacer(Modifier.height(if (grande) 6.dp else 3.dp))
-        val raya = Modifier
-            .width(if (grande) 118.dp else 56.dp)
-            .height(if (grande) 4.dp else 2.dp)
-            .clip(RoundedCornerShape(50))
-        // Sobre el degradado de la marca la raya va en blanco; sobre fondo oscuro, con el degradado
-        if (color == Color.White) Box(raya.background(Color(0x66FFFFFF))) else Box(raya.background(JfGradient))
+        Spacer(Modifier.height(if (grande) 8.dp else 4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.width(if (grande) 92.dp else 40.dp).height(if (grande) 3.dp else 2.dp)
+                    .clip(RoundedCornerShape(50))
+                    .then(if (blanca) Modifier.background(Color(0x80FFFFFF)) else Modifier.background(JfGradient))
+            )
+            Spacer(Modifier.width(if (grande) 8.dp else 5.dp))
+            Box(
+                Modifier.size(if (grande) 6.dp else 4.dp).clip(RoundedCornerShape(50))
+                    .background(if (blanca) Color(0xCCFFFFFF) else JfBlue)
+            )
+        }
     }
 }

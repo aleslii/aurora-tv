@@ -187,7 +187,7 @@ fun App() {
 
 enum class Dest(val label: String, val icon: ImageVector) {
     INICIO("Inicio", Icons.Rounded.Home),
-    TV("Categorías", Icons.Rounded.LiveTv),
+    TV("TV", Icons.Rounded.LiveTv),
     PELICULAS("Películas", Icons.Rounded.Movie),
     SERIES("Series", Icons.Rounded.Tv),
     LIBROS("Libros", Icons.Rounded.Book),

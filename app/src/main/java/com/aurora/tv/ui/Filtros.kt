@@ -45,7 +45,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aurora.tv.Item
-import kotlin.random.Random
 
 /**
  * Memoria de la sesión: lo que ya se ha cargado, por dónde se iba y cómo se estaba mirando.
@@ -64,14 +63,17 @@ object Memoria {
     }
 }
 
-/** Los mismos criterios que ofrece Jellyfin al ordenar una biblioteca. */
-enum class Orden(val etiqueta: String) {
-    NOMBRE("Nombre"),
-    ESTRENO("Fecha de estreno"),
-    ANADIDO("Fecha en que se añadió"),
-    VALORACION("Valoración de la comunidad"),
-    DURACION("Duración"),
-    ALEATORIO("Aleatorio")
+/**
+ * Los mismos criterios que ofrece Jellyfin al ordenar una biblioteca, con el nombre que hay
+ * que mandarle al servidor: así AURA coloca exactamente igual que la web de Jellyfin.
+ */
+enum class Orden(val etiqueta: String, val servidor: String) {
+    NOMBRE("Nombre", "SortName"),
+    ESTRENO("Fecha de estreno", "PremiereDate,ProductionYear,SortName"),
+    ANADIDO("Fecha en que se añadió", "DateCreated,SortName"),
+    VALORACION("Valoración de la comunidad", "CommunityRating,SortName"),
+    DURACION("Duración", "Runtime,SortName"),
+    ALEATORIO("Aleatorio", "Random")
 }
 
 /** Sección «Filtros» del panel de Jellyfin. */
@@ -146,8 +148,9 @@ fun edadesDe(lista: List<Item>): List<String> =
     lista.mapNotNull { it.officialRating }.distinct().sorted()
 
 /**
- * Aplica orden y filtros como en Jellyfin: dentro de una sección vale cualquiera de las
- * casillas marcadas, y entre secciones se tienen que cumplir todas.
+ * Aplica los filtros como en Jellyfin: dentro de una sección vale cualquiera de las casillas
+ * marcadas, y entre secciones se tienen que cumplir todas. EL ORDEN NO SE TOCA: lo decide el
+ * servidor con los mismos parámetros que la web de Jellyfin, así que la lista llega ya puesta.
  * Las carpetas no se filtran nunca (si no, desaparecerían las secciones de la biblioteca).
  */
 fun aplicar(lista: List<Item>, f: Filtro): List<Item> {
@@ -168,21 +171,8 @@ fun aplicar(lista: List<Item>, f: Filtro): List<Item> {
     if (f.edades.isNotEmpty()) items = items.filter { it.officialRating in f.edades }
     if (f.tipos.isNotEmpty()) items = items.filter { it.type in f.tipos }
 
-    if (f.orden == Orden.ALEATORIO) {
-        return carpetas.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }) + items.shuffled(Random(f.semilla))
-    }
-    val comp: Comparator<Item> = when (f.orden) {
-        Orden.NOMBRE -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-        Orden.ESTRENO -> compareBy({ it.year ?: 0 }, { it.name })
-        Orden.ANADIDO -> compareBy({ it.dateCreated ?: "" }, { it.name })
-        Orden.VALORACION -> compareBy({ it.communityRating ?: 0.0 }, { it.name })
-        Orden.DURACION -> compareBy({ it.runTimeTicks ?: 0L }, { it.name })
-        Orden.ALEATORIO -> compareBy { it.name }
-    }
-    val orden = if (f.desc) comp.reversed() else comp
-    // Las carpetas van siempre delante, y se ordenan igual que lo demás: así «lo más nuevo
-    // delante» también vale para las carpetas (autores de libros, Cine 2026…).
-    return carpetas.sortedWith(orden) + items.sortedWith(orden)
+    // Las carpetas van delante; dentro de cada grupo se respeta el orden que mandó el servidor.
+    return carpetas + items
 }
 
 /** Filtro de esta carpeta, recordado durante la sesión. */
@@ -227,7 +217,7 @@ fun BarraFiltros(lista: List<Item>, filtro: Filtro, onCambio: (Filtro) -> Unit) 
             Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
                 Orden.entries.forEach { o ->
                     Opcion(o.etiqueta, filtro.orden == o, redonda = true) {
-                        onCambio(filtro.copy(orden = o, semilla = if (o == Orden.ALEATORIO) Random.nextInt() else filtro.semilla))
+                        onCambio(filtro.copy(orden = o, semilla = if (o == Orden.ALEATORIO) filtro.semilla + 1 else filtro.semilla))
                     }
                 }
                 Apartado("Sentido")

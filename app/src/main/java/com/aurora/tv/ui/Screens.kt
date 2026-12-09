@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Search
@@ -51,6 +53,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -133,6 +137,15 @@ fun openBook(ctx: Context, api: JellyfinApi, item: Item) {
     } catch (e: ActivityNotFoundException) {
         Toast.makeText(ctx, "Instala un lector de ${if (ext.isBlank()) "libros" else ext.uppercase()} para abrir este libro.", Toast.LENGTH_LONG).show()
     }
+}
+
+/** Lo que entró en la biblioteca hace menos de diez días se marca como nuevo. */
+fun esNuevo(i: Item): Boolean {
+    val f = i.dateCreated ?: return false
+    return runCatching {
+        val dias = (System.currentTimeMillis() - java.time.Instant.parse(f.take(19) + "Z").toEpochMilli()) / 86_400_000
+        dias in 0..9 && !i.isBrowsable && i.type != "Episode"
+    }.getOrDefault(false)
 }
 
 /** Un canal del plugin viene como «04 · AXN SD  ▶ Programa de ahora». */
@@ -225,9 +238,13 @@ fun ItemGrid(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit, forceW
                 subtitle = if (canal) programaDe(i) else subtitleOf(i),
                 imageUrl = if (apaisadaFoto) api.imageUrl(i.id, i.backdropTag, "Backdrop", 400) else api.imageUrl(i.id, i.imageTag, height = 450),
                 width = posterWidth(wide), aspect = if (wide) 16f / 9f else 2f / 3f,
-                badge = when { i.isBrowsable -> "CARPETA"; canal -> null; i.played -> "VISTO"; else -> null },
+                badge = if (!canal && i.played && !i.isBrowsable) "VISTO" else null,
                 progress = progressOf(i),
                 entera = canal,
+                carpeta = i.isBrowsable,
+                cuantos = i.childCount,
+                nota = if (canal) null else i.communityRating,
+                nuevo = esNuevo(i),
                 onClick = { onClick(i) }
             )
         }
@@ -419,14 +436,23 @@ fun HomeTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
     LaunchedEffect(Unit) {
         try {
             // El Live TV de Jellyfin no se usa: no sale ni en «Mis bibliotecas»
-            val views = api.views().filter { it.collectionType != "livetv" && it.collectionType != "playlists" }
+            val todas = api.views().filter { it.collectionType != "livetv" }
+            // Lo que el usuario tiene puesto en Jellyfin: en qué orden quiere sus bibliotecas y
+            // cuáles ha quitado de Inicio y de «Recién añadido».
+            val suyo = api.ajustesUsuario()
+            val orden0 = suyo.ordenBibliotecas
+            val views = todas
+                .filter { it.collectionType != "playlists" && it.id !in suyo.ocultasEnInicio }
+                .sortedBy { v -> orden0.indexOf(v.id).let { if (it < 0) 999 else it } }
             val rows = ArrayList<Pair<String, List<Item>>>()
             coroutineScope {
                 // Las secciones y su orden son las que el usuario tiene puestas en Jellyfin
                 val secciones = async { api.homeSections() }
+                val misListas = async { runCatching { api.listas() }.getOrDefault(emptyList()) }
                 val resume = async { runCatching { api.resume() }.getOrDefault(emptyList()) }
                 val next = async { runCatching { api.nextUp() }.getOrDefault(emptyList()) }
                 val latest = views
+                    .filter { it.id !in suyo.fueraDeRecien }
                     .map { v -> async { v to runCatching { api.latestIn(v.id) }.getOrDefault(emptyList()) } }
                 val resumeL = resume.await()
                 val nextL = next.await()
@@ -443,6 +469,7 @@ fun HomeTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
                 }
                 // Si el usuario no tiene puesto «Mis bibliotecas», se enseñan igualmente al final
                 if (rows.none { it.first == FILAS_BIBLIOTECAS } && views.isNotEmpty()) rows.add(FILAS_BIBLIOTECAS to views)
+                misListas.await().takeIf { it.isNotEmpty() }?.let { rows.add("Mis listas" to it) }
             }
             val hero = rows.firstOrNull { it.first.startsWith("Recién") }?.second
                 ?.filter { it.backdropTag != null && (it.type == "Movie" || it.type == "Series") }?.take(6) ?: emptyList()
@@ -551,21 +578,28 @@ fun Browser(
     ) { mutableStateListOf<Item>() }
     var todo by rememberSaveable(root.id) { mutableStateOf(false) }
     val current = path.lastOrNull() ?: root
+    // La carpeta recuerda sus filtros; la lista se guarda además por el orden pedido, porque
+    // el orden lo hace el servidor (igual que Jellyfin) y hay que volver a pedirla al cambiarlo.
     val clave = current.id + if (todo && path.isEmpty()) ":todo" else ""
-    var list by remember(clave) { mutableStateOf(Memoria.listas[clave]) }
-    var error by remember(clave) { mutableStateOf("") }
     val filtro = recordarFiltro(clave, filtroInicial)
+    val claveLista = clave + ":" + filtro.value.orden.name + (if (filtro.value.desc) ":desc" else ":asc") +
+        (if (filtro.value.orden == Orden.ALEATORIO) ":" + filtro.value.semilla else "")
+    var list by remember(claveLista) { mutableStateOf(Memoria.listas[claveLista]) }
+    var error by remember(claveLista) { mutableStateOf("") }
 
     BackHandler(enabled = path.isNotEmpty()) { path.removeAt(path.lastIndex) }
 
-    LaunchedEffect(clave) {
-        if (Memoria.listas[clave] != null) return@LaunchedEffect
+    LaunchedEffect(claveLista) {
+        if (Memoria.listas[claveLista] != null) return@LaunchedEffect
         error = ""
+        val por = filtro.value.orden.servidor
+        val desc = filtro.value.desc
         try {
-            var l = if (todo && path.isEmpty()) api.descendants(root.id, allTypes) else api.children(current.id)
+            var l = if (todo && path.isEmpty()) api.descendants(root.id, allTypes, sortBy = por, desc = desc)
+            else api.children(current.id, sortBy = por, desc = desc)
             // Biblioteca sin estructura de carpetas: se enseña todo directamente
-            if (l.isEmpty() && path.isEmpty() && !todo) l = api.descendants(root.id, allTypes)
-            Memoria.listas[clave] = l
+            if (l.isEmpty() && path.isEmpty() && !todo) l = api.descendants(root.id, allTypes, sortBy = por, desc = desc)
+            Memoria.listas[claveLista] = l
             list = l
         } catch (e: Exception) {
             error = e.message ?: "Error"
@@ -593,7 +627,7 @@ fun Browser(
                 val vista = aplicar(l, filtro.value)
                 if (vista.isEmpty()) Message("Ningún elemento con estos filtros")
                 else ItemGrid(
-                    api, vista, clave = clave, mirada = filtro.value.mirada,
+                    api, vista, clave = claveLista, mirada = filtro.value.mirada,
                     onClick = { i -> if (i.isBrowsable) path.add(i) else onOpen(i) }
                 )
             }
@@ -802,6 +836,64 @@ private fun CategoryRow(name: String, count: Int?, selected: Boolean, onClick: (
     }
 }
 
+/**
+ * Listas de reproducción: se puede meter la película, la serie o el episodio en una lista que
+ * ya exista, o crear una nueva al vuelo. Son las listas de Jellyfin, así que salen también en
+ * la web y en las apps oficiales.
+ */
+@Composable
+private fun DialogoListas(api: JellyfinApi, item: Item, onCerrar: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var listas by remember { mutableStateOf<List<Item>?>(null) }
+    var nueva by remember { mutableStateOf("") }
+    var trabajando by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { listas = runCatching { api.listas() }.getOrDefault(emptyList()) }
+
+    fun hecho(nombre: String) {
+        Toast.makeText(ctx, "Añadido a «$nombre»", Toast.LENGTH_SHORT).show()
+        Memoria.listas.keys.filter { it.startsWith("listas") }.forEach { Memoria.listas.remove(it) }
+        onCerrar()
+    }
+
+    AlertDialog(
+        onDismissRequest = onCerrar,
+        title = { Text("Añadir a una lista") },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val l = listas
+                when {
+                    l == null -> Text("Cargando tus listas…", color = JfMuted, fontSize = 14.sp)
+                    l.isEmpty() -> Text("Todavía no tienes ninguna lista. Escribe un nombre y se crea.", color = JfMuted, fontSize = 14.sp)
+                    else -> l.forEach { lista ->
+                        SelectChip(lista.name, false, {
+                            if (!trabajando) {
+                                trabajando = true
+                                scope.launch {
+                                    runCatching { api.aniadirALista(lista.id, item.id) }
+                                        .onSuccess { hecho(lista.name) }
+                                        .onFailure { Toast.makeText(ctx, it.message ?: "No se pudo añadir", Toast.LENGTH_LONG).show(); trabajando = false }
+                                }
+                            }
+                        }, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(nueva, { nueva = it }, label = { Text("Lista nueva") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                TvButton("Crear y añadir", enabled = nueva.isNotBlank() && !trabajando, modifier = Modifier.fillMaxWidth(), onClick = {
+                    trabajando = true
+                    scope.launch {
+                        runCatching { api.crearLista(nueva.trim(), item.id) }
+                            .onSuccess { hecho(nueva.trim()) }
+                            .onFailure { Toast.makeText(ctx, it.message ?: "No se pudo crear la lista", Toast.LENGTH_LONG).show(); trabajando = false }
+                    }
+                })
+            }
+        },
+        confirmButton = { TextButton(onClick = onCerrar) { Text("Cerrar") } }
+    )
+}
+
 // ===================================================================== ficha (película / episodio / vídeo)
 @Composable
 fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBack: () -> Unit) {
@@ -812,6 +904,7 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
     var check by remember { mutableStateOf<DeviceCaps.Result?>(null) }
     var fail by remember { mutableStateOf("") }
     var ficha by remember { mutableStateOf(JellyfinApi.Ficha()) }
+    var listasAbierto by remember { mutableStateOf(false) }
     val playFocus = remember { FocusRequester() }
     val canal = esCanal(item)
     LaunchedEffect(item.id) {
@@ -824,6 +917,7 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
         }
     }
     LaunchedEffect(item.id) { if (!canal) ficha = api.ficha(item.id) }
+    if (listasAbierto) DialogoListas(api, item) { listasAbierto = false }
     LaunchedEffect(Unit) { if (isTv) { delay(150); runCatching { playFocus.requestFocus() } } }
 
     val back = api.backdropUrl(item) ?: api.imageUrl(item.id, item.imageTag, height = 1080)
@@ -859,6 +953,8 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
                 onClick = { scope.launch { playItem(ctx, api, item, false, onProblem) } })
             if (resume && !canal) TvButton("Desde el principio", icon = Icons.Rounded.Replay, primary = false,
                 onClick = { scope.launch { playItem(ctx, api, item, true, onProblem) } })
+            if (!canal) TvButton("Añadir a una lista", icon = Icons.Rounded.PlaylistAdd, primary = false,
+                onClick = { listasAbierto = true })
             ficha.trailers.firstOrNull()?.let { (_, url) ->
                 TvButton("Tráiler", icon = Icons.Rounded.Movie, primary = false, onClick = {
                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }

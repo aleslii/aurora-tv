@@ -156,17 +156,23 @@ class JellyfinApi(private val prefs: Prefs) {
     /** Bibliotecas del usuario (las mismas que ve en Jellyfin, en su orden). */
     suspend fun views(): List<Item> = parseItems(call("GET", "/Users/$userId/Views?Fields=$fields"))
 
-    /** Contenido directo de una carpeta o biblioteca (carpetas primero, luego por nombre). */
-    suspend fun children(parentId: String, limit: Int = 2000): List<Item> =
-        parseItems(call("GET", "/Users/$userId/Items?ParentId=$parentId&SortBy=SortName&SortOrder=Ascending&Limit=$limit&Fields=$fields&ImageTypeLimit=1&EnableTotalRecordCount=false"))
+    /**
+     * Contenido directo de una carpeta o biblioteca. El orden lo decide el SERVIDOR, con los
+     * mismos nombres que usa Jellyfin (SortName, DateCreated, PremiereDate…), para que AURA
+     * coloque exactamente igual que la web y las apps oficiales.
+     */
+    suspend fun children(parentId: String, limit: Int = 2000, sortBy: String = "SortName", desc: Boolean = false): List<Item> =
+        parseItems(call("GET", "/Users/$userId/Items?ParentId=$parentId&SortBy=$sortBy&SortOrder=${orden(desc)}&Limit=$limit&Fields=$fields&ImageTypeLimit=1&EnableTotalRecordCount=false"))
             .sortedWith(compareByDescending<Item> { it.isBrowsable })
 
     /** Todo lo que hay dentro (sin carpetas), opcionalmente de unos tipos concretos. */
-    suspend fun descendants(parentId: String, types: String? = null, limit: Int = 3000): List<Item> {
-        var q = "/Users/$userId/Items?ParentId=$parentId&Recursive=true&IsFolder=false&SortBy=SortName&SortOrder=Ascending&Limit=$limit&Fields=$fields&ImageTypeLimit=1&EnableTotalRecordCount=false"
+    suspend fun descendants(parentId: String, types: String? = null, limit: Int = 3000, sortBy: String = "SortName", desc: Boolean = false): List<Item> {
+        var q = "/Users/$userId/Items?ParentId=$parentId&Recursive=true&IsFolder=false&SortBy=$sortBy&SortOrder=${orden(desc)}&Limit=$limit&Fields=$fields&ImageTypeLimit=1&EnableTotalRecordCount=false"
         if (types != null) q = q.replace("&IsFolder=false", "") + "&IncludeItemTypes=$types"
         return parseItems(call("GET", q))
     }
+
+    private fun orden(desc: Boolean) = if (desc) "Descending" else "Ascending"
 
     /** Recién añadido en una biblioteca (igual que la pantalla de inicio de Jellyfin). */
     suspend fun latestIn(parentId: String, limit: Int = 24): List<Item> =
@@ -281,6 +287,49 @@ class JellyfinApi(private val prefs: Prefs) {
         val b = JSONObject().put("ItemId", itemId).put("MediaSourceId", ms.id).put("PositionTicks", positionMs * 10_000)
         if (ms.liveStreamId != null) b.put("LiveStreamId", ms.liveStreamId)
         call("POST", "/Sessions/Playing/Stopped", b.toString())
+    }
+
+    // ---------------------------------------------------------------- lo que el usuario tiene puesto
+    /**
+     * Ajustes del propio usuario en Jellyfin: en qué orden quiere sus bibliotecas y cuáles no
+     * quiere ver en Inicio ni en «Recién añadido». Es lo que hace que AURA se vea como él lo
+     * tiene puesto y no como a la app le parezca.
+     */
+    data class AjustesUsuario(
+        val ordenBibliotecas: List<String> = emptyList(),
+        val ocultasEnInicio: Set<String> = emptySet(),
+        val fueraDeRecien: Set<String> = emptySet()
+    )
+
+    suspend fun ajustesUsuario(): AjustesUsuario = runCatching {
+        val c = JSONObject(call("GET", "/Users/$userId")).optJSONObject("Configuration") ?: return@runCatching AjustesUsuario()
+        fun lista(k: String): List<String> {
+            val a = c.optJSONArray(k) ?: return emptyList()
+            return (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+        }
+        AjustesUsuario(lista("OrderedViews"), lista("MyMediaExcludes").toSet(), lista("LatestItemsExcludes").toSet())
+    }.getOrDefault(AjustesUsuario())
+
+    // ---------------------------------------------------------------- listas de reproducción
+    /** Las listas del usuario (la biblioteca «Listas de reproducción» de Jellyfin). */
+    suspend fun listas(): List<Item> = runCatching {
+        val vista = views().firstOrNull { it.collectionType == "playlists" } ?: return@runCatching emptyList()
+        children(vista.id)
+    }.getOrDefault(emptyList())
+
+    /** Crea una lista con un primer elemento dentro y devuelve su identificador. */
+    suspend fun crearLista(nombre: String, primerElemento: String? = null): String {
+        val body = JSONObject()
+            .put("Name", nombre)
+            .put("UserId", userId)
+            .put("MediaType", "Video")
+            .apply { if (primerElemento != null) put("Ids", JSONArray().put(primerElemento)) }
+            .toString()
+        return JSONObject(call("POST", "/Playlists", body)).optString("Id", "")
+    }
+
+    suspend fun aniadirALista(listaId: String, itemId: String) {
+        call("POST", "/Playlists/$listaId/Items?Ids=$itemId&userId=$userId")
     }
 
     // ---------------------------------------------------------------- pantalla de inicio del usuario
