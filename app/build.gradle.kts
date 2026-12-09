@@ -16,7 +16,9 @@ android {
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         // Servidor por defecto (más adelante lo dará el plugin). Vacío = se pide al entrar.
-        buildConfigField("String", "DEFAULT_SERVER", "\"\"")
+        // El servidor va dentro de la app: el cliente no tiene que escribir ninguna dirección.
+        // Si algún día cambia, se cambia aquí y se vuelve a compilar.
+        buildConfigField("String", "DEFAULT_SERVER", "\"https://luna.mine.nu\"")
         // Repositorio de GitHub donde se publican las actualizaciones (owner/repo). Lo pone el workflow.
         buildConfigField("String", "UPDATE_REPO", "\"" + (System.getenv("GITHUB_REPOSITORY") ?: "") + "\"")
     }

@@ -2,6 +2,7 @@ package com.aurora.tv
 
 import android.util.Log
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -55,6 +56,9 @@ object Avisos {
     private var socket: WebSocket? = null
     private var hilo: Thread? = null
 
+    /** Si la conexión con el servidor está viva. Se enseña en Ajustes para poder comprobarlo. */
+    val conectado = mutableStateOf(false)
+
     @Volatile
     private var encendido = false
 
@@ -88,6 +92,7 @@ object Avisos {
     /** Cierra la conexión (al salir de la cuenta). */
     fun para() {
         encendido = false
+        conectado.value = false
         runCatching { socket?.close(1000, null) }
         socket = null
         hilo?.interrupt()
@@ -109,6 +114,7 @@ object Avisos {
 
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 fallos = 0
+                conectado.value = true
                 // Jellyfin quiere que se le pidan los latidos; así la conexión no se da por muerta
                 webSocket.send("""{"MessageType":"KeepAlive"}""")
             }
@@ -119,10 +125,12 @@ object Avisos {
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                conectado.value = false
                 reintenta(prefs)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                conectado.value = false
                 reintenta(prefs)
             }
         })

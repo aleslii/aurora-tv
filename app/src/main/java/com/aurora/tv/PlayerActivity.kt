@@ -185,24 +185,20 @@ class PlayerActivity : ComponentActivity() {
         // Arriba a la izquierda: el canal y lo que se está midiendo AHORA MISMO
         estado = TextView(this).apply {
             setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(0xB3101010.toInt())
-            }
-            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setPadding(dp(6), 0, dp(6), dp(8))
             textSize = 13f
-            visibility = View.GONE
+            gravity = Gravity.CENTER
         }
         barra = barraDeMandos(p)
 
         val raiz = FrameLayout(this)
         raiz.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        raiz.addView(estado, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START
-        ).apply { topMargin = dp(16); leftMargin = dp(16) })
+        // Arriba NO va nada: la imagen entra limpia. Los avisos y el nombre del canal van
+        // abajo, junto a los mandos, que es donde se mira.
         raiz.addView(aviso, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END
-        ).apply { topMargin = dp(16); rightMargin = dp(16) })
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ).apply { bottomMargin = if (live) dp(118) else dp(190); leftMargin = dp(16); rightMargin = dp(16) })
         raiz.addView(barra, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         ).apply { bottomMargin = if (live) dp(24) else dp(96) })
@@ -218,7 +214,6 @@ class PlayerActivity : ComponentActivity() {
                 if (visible == View.VISIBLE) muestraMandos(0) else ocultaMandos()
             })
         }
-        muestraMandos()
 
         p.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -404,16 +399,28 @@ class PlayerActivity : ComponentActivity() {
      * La barra de mandos de AURA: todo abajo, con icono y rótulo, y lo que cada botón hace a
      * la vista. Lo que se puede tocar del canal está aquí y no escondido en menús.
      */
-    private fun barraDeMandos(p: ExoPlayer): LinearLayout = LinearLayout(this).apply {
+    private fun barraDeMandos(p: ExoPlayer): LinearLayout {
+        val fila = filaDeMandos(p)
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                cornerRadius = dp(26).toFloat()
+                setColor(0xD9121212.toInt())
+                setStroke(dp(1), 0x26FFFFFF)
+            }
+            setPadding(dp(10), dp(10), dp(10), dp(8))
+            // El nombre del canal y lo que se está midiendo, AQUÍ, no arriba
+            addView(estado)
+            addView(fila)
+        }
+    }
+
+    /** La fila de botones propiamente dicha. */
+    private fun filaDeMandos(p: ExoPlayer): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        visibility = View.GONE
-        background = GradientDrawable().apply {
-            cornerRadius = dp(26).toFloat()
-            setColor(0xD9121212.toInt())
-            setStroke(dp(1), 0x26FFFFFF)
-        }
-        setPadding(dp(10), dp(8), dp(10), dp(8))
         if (live) {
             addView(mando("⏯", "Pausa") { p.playWhenReady = !p.playWhenReady; muestraMandos() })
         } else {
@@ -429,33 +436,41 @@ class PlayerActivity : ComponentActivity() {
         addView(mando("ℹ", "Datos") { dialogoInfo() })
     }
 
-    /** Un botón de la barra: icono grande arriba y rótulo pequeño debajo. */
+    /**
+     * Un botón de la barra: el icono dentro de su pastilla redonda y el rótulo debajo. Al
+     * tenerlo señalado, la pastilla se enciende con el azul de Jellyfin y el rótulo se aclara,
+     * para que desde el sofá se vea de un golpe dónde estás.
+     */
     private fun mando(icono: String, rotulo: String, onClick: () -> Unit): LinearLayout {
-        val fondo = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
-            setColor(0x00000000)
+        val pastilla = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(0x1AFFFFFF)
+        }
+        val texto = TextView(this).apply {
+            text = rotulo
+            setTextColor(0xFF9A9A9A.toInt())
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(5), 0, 0)
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = fondo
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(8), dp(4), dp(8), dp(4))
             isFocusable = true
             isClickable = true
             addView(TextView(this@PlayerActivity).apply {
                 text = icono
                 setTextColor(Color.WHITE)
-                textSize = 20f
+                textSize = 19f
                 gravity = Gravity.CENTER
+                background = pastilla
+                setPadding(dp(16), dp(10), dp(16), dp(10))
             })
-            addView(TextView(this@PlayerActivity).apply {
-                text = rotulo
-                setTextColor(0xFFBBBBBB.toInt())
-                textSize = 11f
-                gravity = Gravity.CENTER
-            })
+            addView(texto)
             setOnFocusChangeListener { _, tiene ->
-                fondo.setColor(if (tiene) 0xFF2B6CB0.toInt() else 0x00000000)
+                pastilla.setColor(if (tiene) 0xFF00A4DC.toInt() else 0x1AFFFFFF)
+                texto.setTextColor(if (tiene) Color.WHITE else 0xFF9A9A9A.toInt())
                 if (tiene) muestraMandos()
             }
             setOnClickListener { onClick() }
@@ -468,7 +483,6 @@ class PlayerActivity : ComponentActivity() {
     /** Saca los mandos y el rótulo de estado, y los esconde solos a los 6 segundos. */
     private fun muestraMandos(ocultarEn: Long = 6000) {
         barra.visibility = View.VISIBLE
-        estado.visibility = View.VISIBLE
         actualizaEstado()
         ocultarJob?.cancel()
         if (ocultarEn <= 0) return
@@ -481,12 +495,11 @@ class PlayerActivity : ComponentActivity() {
     private fun ocultaMandos() {
         ocultarJob?.cancel()
         barra.visibility = View.GONE
-        estado.visibility = View.GONE
     }
 
     /** El rótulo de arriba: el canal y lo que se está midiendo en este momento. */
     private fun actualizaEstado() {
-        if (estado.visibility != View.VISIBLE) return
+        if (barra.visibility != View.VISIBLE) return
         val p = player ?: return
         val url = intentos.getOrNull(intento) ?: ""
         val v = p.videoFormat

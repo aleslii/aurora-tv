@@ -73,8 +73,27 @@ class Prefs(context: Context) {
             return id ?: ""
         }
 
-    /** Código corto para leerlo en pantalla y autorizarlo. */
-    val deviceCode: String get() = deviceId.takeLast(6).chunked(3).joinToString("-")
+    /**
+     * Código de este aparato para leerlo en pantalla y autorizarlo: nueve caracteres en tres
+     * grupos, al estilo 34E-234-43Z. Nueve dan de sobra para que no se repitan y siguen
+     * siendo fáciles de dictar por teléfono.
+     *
+     * Se saca del identificador del aparato, así que es SIEMPRE el mismo mientras no se
+     * desinstale la app. En cuanto el plugin active la entrada por código, este deja de
+     * enseñarse: a partir de ahí los códigos los da el plugin y solo él.
+     */
+    val deviceCode: String
+        get() {
+            val letras = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ" // sin I ni O, que se confunden
+            val limpio = deviceId.filter { it.isLetterOrDigit() }
+            // Nueve caracteres estables, repartiendo el identificador entero
+            val nueve = (0 until 9).map { i ->
+                var h = 7
+                for (j in limpio.indices) if (j % 9 == i) h = h * 31 + limpio[j].code
+                letras[((h % letras.length) + letras.length) % letras.length]
+            }.joinToString("")
+            return nueve.chunked(3).joinToString("-")
+        }
 
     val loggedIn: Boolean get() = server.isNotBlank() && token.isNotBlank() && userId.isNotBlank()
 

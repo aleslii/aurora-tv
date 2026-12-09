@@ -437,6 +437,13 @@ private fun ItemList(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit
 }
 
 // ===================================================================== login
+/**
+ * Deja el código escrito como se dicta: nueve caracteres en tres grupos, 34E-234-43Z. Da igual
+ * si se teclea con guiones, sin ellos o en minúsculas; AURA lo coloca.
+ */
+fun agrupaCodigo(escrito: String): String =
+    escrito.uppercase().filter { it.isLetterOrDigit() }.take(9).chunked(3).joinToString("-")
+
 @Composable
 fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
     var server by remember { mutableStateOf(prefs.server) }
@@ -462,16 +469,38 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
     }
 
     val brand: @Composable (Modifier) -> Unit = { m ->
-        Box(m.background(JfGradient), contentAlignment = Alignment.Center) {
+        Box(m, contentAlignment = Alignment.Center) {
+            CieloAurora(Modifier.matchParentSize())
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                 Marca(grande = true)
-                Spacer(Modifier.height(6.dp))
-                Text("TV · Películas · Series · Libros", color = Color(0xE6FFFFFF), fontSize = 15.sp, letterSpacing = 1.sp)
-                Spacer(Modifier.height(22.dp))
-                CodigoQr(prefs.deviceCode, 132.dp)
-                Spacer(Modifier.height(10.dp))
-                Text("Código de este aparato", color = Color(0xCCFFFFFF), fontSize = 13.sp)
-                Text(prefs.deviceCode, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "MULTIRREPRODUCTOR",
+                    color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 5.sp
+                )
+                Spacer(Modifier.height(4.dp))
+                Text("TV · Películas · Series · Libros", color = Color(0xB3FFFFFF), fontSize = 13.sp, letterSpacing = 1.sp)
+
+                // El código propio de AURA solo mientras el plugin no lleve las riendas. En cuanto
+                // el proveedor activa la entrada por código, los códigos los da él y este sobra.
+                if (!porCodigo) {
+                    Spacer(Modifier.height(24.dp))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0x59000000)).padding(14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CodigoQr(prefs.deviceCode, 124.dp)
+                            Spacer(Modifier.height(10.dp))
+                            Text("CÓDIGO DE ESTE APARATO", color = Color(0xB3FFFFFF), fontSize = 10.sp, letterSpacing = 2.sp)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                prefs.deviceCode,
+                                color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -505,10 +534,17 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
                 Spacer(Modifier.height(14.dp))
             }
             if (porCodigo && !conClave) {
-                Text(
-                    "Tu proveedor ha activado la entrada por código: el usuario y la contraseña ya no valen aquí.",
-                    color = JfBlue, fontSize = 14.sp, lineHeight = 19.sp
-                )
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(JfSurface).padding(13.dp)
+                ) {
+                    Text("ENTRADA POR CÓDIGO", color = JfBlue, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        "Tu proveedor la ha activado: el usuario y la contraseña ya no valen aquí, y el " +
+                            "código te lo da él. Pídeselo y escríbelo abajo.",
+                        color = JfMuted, fontSize = 13.sp, lineHeight = 19.sp
+                    )
+                }
                 Spacer(Modifier.height(14.dp))
             }
             if (BuildConfig.DEFAULT_SERVER.isBlank()) {
@@ -517,14 +553,15 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
             }
             if (modoCodigo) {
                 OutlinedTextField(
-                    codigo, { codigo = it.uppercase() },
+                    codigo, { escrito -> codigo = agrupaCodigo(escrito) },
                     label = { Text("Código") },
-                    placeholder = { Text("Ej.: 0C4-4A6") },
+                    placeholder = { Text("34E-234-43Z") },
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "O enséñale a tu proveedor el QR de la izquierda para que autorice este aparato.",
+                    if (porCodigo) "Nueve caracteres, como 34E-234-43Z. Los guiones los pone AURA sola."
+                    else "O enséñale a tu proveedor el código y el QR de arriba para que autorice este aparato.",
                     color = JfMuted, fontSize = 13.sp, lineHeight = 18.sp
                 )
                 Spacer(Modifier.height(16.dp))
@@ -544,7 +581,7 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().background(JfBg)) {
         if (maxWidth < 600.dp) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                brand(Modifier.fillMaxWidth().height(260.dp))
+                brand(Modifier.fillMaxWidth().height(if (porCodigo) 250.dp else 430.dp))
                 form(Modifier.fillMaxWidth())
             }
         } else {
@@ -1486,6 +1523,18 @@ fun SettingsTab(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: ()
     val card = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(JfSurface).padding(18.dp)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Ajustes", color = JfText, fontSize = 26.sp, fontWeight = FontWeight.Black)
+
+        // Para poder comprobar de un vistazo si los avisos del servidor van a llegar
+        Column(card) {
+            Text("Avisos del servidor", color = JfText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            val vivo = Avisos.conectado.value
+            Text(
+                if (vivo) "Conectado. Los avisos que mande tu proveedor saldrán aquí al momento."
+                else "Sin conexión. Se vuelve a intentar solo cada poco.",
+                color = if (vivo) Ok else Warn, fontSize = 14.sp, lineHeight = 19.sp
+            )
+        }
         Column(card, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Usuario: ${prefs.userName}", color = JfText, fontWeight = FontWeight.Bold)
             Text("Servidor: ${prefs.server}", color = JfMuted, fontSize = 13.sp)
