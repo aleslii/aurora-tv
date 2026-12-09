@@ -99,7 +99,6 @@ import com.aurora.tv.M3uChannel
 import com.aurora.tv.MediaSource
 import com.aurora.tv.PlayerActivity
 import com.aurora.tv.Prefs
-import com.aurora.tv.Stream
 import com.aurora.tv.Vpn
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -109,29 +108,12 @@ import kotlinx.coroutines.launch
 
 // ===================================================================== reproducir (siempre directo)
 /** Pide la fuente, comprueba el aparato y, si puede, reproduce. Si no, avisa y NO reproduce. */
-suspend fun playItem(
-    ctx: Context,
-    api: JellyfinApi,
-    item: Item,
-    fromStart: Boolean,
-    onProblem: (Incompatibilidad) -> Unit,
-    // Los canales del panel NO llegan como «TvChannel»: el plugin los publica como películas.
-    // Si se mira solo el tipo, un canal entra al reproductor como si fuera una peli y se queda
-    // sin TODO el motor de directo: sin alternativa en TS, sin vigilante y con el buffer de
-    // película. Por eso se mira si es canal de verdad.
-    live: Boolean = esCanal(item)
-) {
+suspend fun playItem(ctx: Context, api: JellyfinApi, item: Item, fromStart: Boolean, onProblem: (String) -> Unit, live: Boolean = item.type == "TvChannel") {
     try {
         val ms = api.playbackInfo(item.id)
         val r = DeviceCaps.check(ctx, ms)
         if (!r.ok) {
-            onProblem(
-                Incompatibilidad(
-                    que = if (item.seriesName != null) "${item.seriesName} · ${item.name}" else item.name,
-                    resumen = r.resumen,
-                    puntos = r.problemas
-                )
-            )
+            onProblem("${r.resumen}\n\n" + r.problemas.joinToString("\n") { "• $it" } + "\n\nNo se reproduce y no se pide al servidor que lo convierta.")
             return
         }
         PlayerActivity.currentSource = ms
@@ -139,12 +121,9 @@ suspend fun playItem(
         // Canales en .strm: la dirección original se abre tal cual, sin pasar por el servidor
         val remote = ms.path?.takeIf { (ms.protocol ?: "").equals("Http", true) && (it.startsWith("http://") || it.startsWith("https://")) }
         val url = remote ?: api.directStreamUrl(item.id, ms)
-        // Red de seguridad: venga de donde venga el elemento, si la dirección es la de un canal
-        // del panel (…/14545.m3u8) es directo, y entonces hay alternativa en TS que probar.
-        val directo = live || Stream.esCanal(url)
-        PlayerActivity.start(ctx, url, title, item.id, live = directo, startMs = if (fromStart || directo) 0L else item.resumeTicks / 10_000)
+        PlayerActivity.start(ctx, url, title, item.id, live = live, startMs = if (fromStart || live) 0L else item.resumeTicks / 10_000)
     } catch (e: Exception) {
-        onProblem(Incompatibilidad(item.name, "No se ha podido abrir", listOfNotNull(e.message)))
+        onProblem(e.message ?: "No se ha podido abrir.")
     }
 }
 
@@ -1121,7 +1100,7 @@ private fun DialogoListas(api: JellyfinApi, item: Item, onCerrar: () -> Unit) {
 
 // ===================================================================== ficha (película / episodio / vídeo)
 @Composable
-fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (Incompatibilidad) -> Unit, onBack: () -> Unit) {
+fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val isTv = LocalIsTv.current

@@ -260,9 +260,14 @@ class PlayerActivity : ComponentActivity() {
                     reconectar(textoDelFallo(error))
                     return
                 }
-                // 3) Ya no hay plan B: se avisa con el rótulo de AURA y se para
+                // 3) Ya no hay plan B: se avisa y se para
                 p.stop()
-                panelDeFallo(error)
+                AlertDialog.Builder(this@PlayerActivity)
+                    .setTitle("Reproducción detenida")
+                    .setMessage(mensaje(error))
+                    .setPositiveButton("Aceptar") { _, _ -> finish() }
+                    .setOnCancelListener { finish() }
+                    .show()
             }
         })
 
@@ -816,88 +821,6 @@ class PlayerActivity : ComponentActivity() {
         poner(siguiente)
         player?.playWhenReady = true
         return true
-    }
-
-    /**
-     * El rótulo de AURA cuando ya no hay nada que hacer, con la misma cara que el de la ficha:
-     * franja de la marca, la etiqueta roja, el motivo en cristiano y qué se puede hacer.
-     *
-     * Y una cosa importante que dice siempre: NO se le pide al servidor que lo convierta. Esa es
-     * la decisión de fondo de AURA y por eso se avisa en vez de bajar la calidad por detrás.
-     */
-    private fun panelDeFallo(error: PlaybackException) {
-        val incompatible = when (error.errorCode) {
-            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-            PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
-            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> true
-            else -> false
-        }
-        val p = player
-        val detalle = listOfNotNull(
-            p?.videoFormat?.let { "Vídeo: ${Motor.nombreCodec(it)} · ${Motor.resolucion(it)}" },
-            p?.audioFormat?.let { "Audio: ${Motor.nombreCodec(it)} · ${Motor.canales(it.channelCount)}" },
-            "Se estaba pidiendo en ${Stream.formato(intentos.getOrNull(intento) ?: "")}"
-                .takeIf { live && intentos.isNotEmpty() }
-        )
-
-        val raiz = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xF2101010.toInt())
-            setPadding(dp(26), dp(26), dp(26), dp(22))
-        }
-        // Franja de la marca
-        raiz.addView(View(this).apply {
-            setBackgroundColor(0xFF00A4DC.toInt())
-            layoutParams = LinearLayout.LayoutParams(dp(60), dp(5)).apply { bottomMargin = dp(16) }
-        })
-        raiz.addView(TextView(this).apply {
-            text = if (incompatible) "NO COMPATIBLE EN ESTE APARATO" else "REPRODUCCIÓN DETENIDA"
-            setTextColor(0xFFE74C3C.toInt())
-            textSize = 12f
-            letterSpacing = 0.18f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        })
-        raiz.addView(TextView(this).apply {
-            text = mensaje(error)
-            setTextColor(Color.WHITE)
-            textSize = 19f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(0, dp(10), 0, 0)
-        })
-        raiz.addView(TextView(this).apply {
-            text = titulo
-            setTextColor(0xFF9A9A9A.toInt())
-            textSize = 14f
-            setPadding(0, dp(4), 0, 0)
-        })
-        if (detalle.isNotEmpty()) raiz.addView(TextView(this).apply {
-            text = detalle.joinToString("\n") { "✕  $it" }
-            setTextColor(0xFFEEEEEE.toInt())
-            textSize = 13f
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(0xFF1A1A1A.toInt())
-            }
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(14) }
-        })
-        raiz.addView(TextView(this).apply {
-            text = "AURA reproduce siempre tal cual, sin pedirle al servidor que lo convierta: así la " +
-                "imagen llega intacta y el servidor se queda libre. Por eso se avisa en vez de bajar la calidad."
-            setTextColor(0xFF9A9A9A.toInt())
-            textSize = 13f
-            setPadding(0, dp(14), 0, 0)
-        })
-
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setView(raiz)
-            .setPositiveButton("Entendido") { _, _ -> finish() }
-            .setOnCancelListener { finish() }
-            .show()
     }
 
     private fun mensaje(error: PlaybackException) = when (error.errorCode) {
