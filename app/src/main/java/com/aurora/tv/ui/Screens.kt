@@ -217,6 +217,7 @@ fun esTeclado(lista: List<Item>): Boolean =
     lista.count { it.name.trim().length == 1 && it.name.trim()[0].isDigit() } >= 8
 
 /** Teclado numérico para el PIN de adultos: teclas grandes y lo demás debajo. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Teclado(lista: List<Item>, titulo: String, onPulsar: (Item) -> Unit) {
     val teclas = lista.filter { it.name.trim().length == 1 && it.name.trim()[0].isDigit() }
