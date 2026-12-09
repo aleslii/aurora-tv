@@ -207,12 +207,11 @@ fun Marca(grande: Boolean = false, color: Color = Color.White) {
             maxLines = 1
         )
         Spacer(Modifier.height(if (grande) 6.dp else 3.dp))
-        Box(
-            Modifier
-                .width(if (grande) 118.dp else 56.dp)
-                .height(if (grande) 4.dp else 2.dp)
-                .clip(RoundedCornerShape(50))
-                .background(if (color == Color.White) Color(0x66FFFFFF) else JfGradient)
-        )
+        val raya = Modifier
+            .width(if (grande) 118.dp else 56.dp)
+            .height(if (grande) 4.dp else 2.dp)
+            .clip(RoundedCornerShape(50))
+        // Sobre el degradado de la marca la raya va en blanco; sobre fondo oscuro, con el degradado
+        if (color == Color.White) Box(raya.background(Color(0x66FFFFFF))) else Box(raya.background(JfGradient))
     }
 }
