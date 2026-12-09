@@ -54,12 +54,19 @@ class JellyfinApi(private val prefs: Prefs) {
 
     private fun mensajeError(code: Int, text: String) = when (code) {
         401 -> "Usuario o contraseña incorrectos, o la sesión ha caducado."
-        403 -> "El servidor no permite esta acción a tu usuario (403)."
+        // En el 403 se enseña lo que dice el servidor: es lo que explica por qué rechaza
+        403 -> "El servidor no permite esta acción a tu usuario (403)." + razon(text)
         404 -> "No se encuentra en el servidor."
         else -> "Error $code del servidor ${text.take(120)}"
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    /** El texto que manda el servidor con el error, limpio de etiquetas y recortado. */
+    private fun razon(text: String): String {
+        val limpio = text.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
+        return if (limpio.isBlank()) "" else "\n\nEl servidor dice: $limpio".take(300)
+    }
 
     // ---------------------------------------------------------------- sesión
     /** Comprueba que la dirección es un servidor Jellyfin. Devuelve su nombre. */
@@ -80,7 +87,15 @@ class JellyfinApi(private val prefs: Prefs) {
         val j = try {
             JSONObject(call("POST", "/Users/AuthenticateByName", body))
         } catch (e: ApiException) {
-            if (e.code == 403) throw ApiException(403, "Este dispositivo no está autorizado para este usuario. Pide al administrador que lo autorice (código ${prefs.deviceCode}).")
+            if (e.code == 403) throw ApiException(403, buildString {
+                append("Jellyfin ha rechazado la entrada de este usuario (403).")
+                e.message?.let { m -> if (m.contains("dice:")) append("\n\n" + m.substringAfter("El servidor no permite esta acción a tu usuario (403).").trim()) }
+                append("\n\nSuele ser una de estas tres, en Panel de control → Usuarios → $user:")
+                append("\n• Perfil: «Permitir conexiones remotas a este servidor» desactivado.")
+                append("\n• Acceso: «Permitir el acceso desde todos los dispositivos» desactivado (este aparato es nuevo).")
+                append("\n• El usuario está desactivado o la cuenta ha caducado.")
+                append("\n\nCódigo de este aparato: ${prefs.deviceCode}")
+            })
             throw e
         }
         prefs.token = j.getString("AccessToken")
