@@ -109,7 +109,16 @@ import kotlinx.coroutines.launch
 
 // ===================================================================== reproducir (siempre directo)
 /** Pide la fuente, comprueba el aparato y, si puede, reproduce. Si no, avisa y NO reproduce. */
-suspend fun playItem(ctx: Context, api: JellyfinApi, item: Item, fromStart: Boolean, onProblem: (String) -> Unit, live: Boolean = item.type == "TvChannel") {
+suspend fun playItem(
+    ctx: Context,
+    api: JellyfinApi,
+    item: Item,
+    fromStart: Boolean,
+    onProblem: (String) -> Unit,
+    live: Boolean = item.type == "TvChannel",
+    /** El nombre de la categoría del canal, para enseñarlo en la lista de zapeo. */
+    categoria: String = ""
+) {
     try {
         val ms = api.playbackInfo(item.id)
         val r = DeviceCaps.check(ctx, ms)
@@ -122,7 +131,13 @@ suspend fun playItem(ctx: Context, api: JellyfinApi, item: Item, fromStart: Bool
         // Canales en .strm: la dirección original se abre tal cual, sin pasar por el servidor
         val remote = ms.path?.takeIf { (ms.protocol ?: "").equals("Http", true) && (it.startsWith("http://") || it.startsWith("https://")) }
         val url = remote ?: api.directStreamUrl(item.id, ms)
-        PlayerActivity.start(ctx, url, title, item.id, live = live, startMs = if (fromStart || live) 0L else item.resumeTicks / 10_000)
+        PlayerActivity.start(
+            ctx, url, title, item.id, live = live,
+            startMs = if (fromStart || live) 0L else item.resumeTicks / 10_000,
+            // Con la categoría del canal, el reproductor puede cargar sus vecinos y zapear
+            padreId = if (live) item.parentId else null,
+            categoria = if (live) categoria else ""
+        )
     } catch (e: Exception) {
         onProblem(e.message ?: "No se ha podido abrir.")
     }
@@ -474,13 +489,15 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
             CieloAurora(Modifier.matchParentSize())
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                 Marca(grande = true)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    "MULTIRREPRODUCTOR",
-                    color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 5.sp
+                    "MULTI",
+                    color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black, letterSpacing = 9.sp
                 )
-                Spacer(Modifier.height(4.dp))
-                Text("TV · Películas · Series · Libros", color = Color(0xB3FFFFFF), fontSize = 13.sp, letterSpacing = 1.sp)
+                Text(
+                    "REPRODUCTOR",
+                    color = Color(0xCCFFFFFF), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp
+                )
 
                 // El código propio de AURA solo mientras el plugin no lleve las riendas. En cuanto
                 // el proveedor activa la entrada por código, los códigos los da él y este sobra.
@@ -526,8 +543,10 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
         Column(m.padding(28.dp), verticalArrangement = Arrangement.Center) {
             Text("Entrar", color = JfText, fontSize = 28.sp, fontWeight = FontWeight.Black)
             Spacer(Modifier.height(14.dp))
-            // Elegir cómo entrar, solo mientras valgan las dos maneras
-            if (conClave && porCodigo) {
+            // Las dos maneras de entrar están SIEMPRE a mano, salvo que el proveedor haya
+            // quitado el usuario y la contraseña. Cada usuario tiene UN código, el mismo
+            // para todos sus aparatos.
+            if (conClave) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SelectChip("Con código", modoCodigo, { modoCodigo = true })
                     SelectChip("Usuario y contraseña", !modoCodigo, { modoCodigo = false })
@@ -561,8 +580,8 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    if (porCodigo) "Nueve caracteres, como 34E-234-43Z. Los guiones los pone AURA sola."
-                    else "O enséñale a tu proveedor el código y el QR de arriba para que autorice este aparato.",
+                    "Nueve caracteres, como 34E-234-43Z. Los guiones los pone AURA sola.\n" +
+                        "Es el mismo código para todos tus aparatos y te lo da tu proveedor.",
                     color = JfMuted, fontSize = 13.sp, lineHeight = 18.sp
                 )
                 Spacer(Modifier.height(16.dp))

@@ -17,6 +17,14 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ComposeView
+import com.aurora.tv.ui.AccionesDirecto
+import com.aurora.tv.ui.AuroraTheme
+import com.aurora.tv.ui.EstadoDirecto
+import com.aurora.tv.ui.MandosDeDirecto
+import com.aurora.tv.ui.nombreDeCanal
+import com.aurora.tv.ui.numeroDeCanal
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
@@ -59,6 +67,8 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_ITEM = "item"
         private const val EXTRA_LIVE = "live"
         private const val EXTRA_START = "start"
+        private const val EXTRA_PADRE = "padre"
+        private const val EXTRA_CATEGORIA = "categoria"
 
         /** Fuente activa de Jellyfin (para informar del progreso y saber qué declara el panel). */
         var currentSource: MediaSource? = null
@@ -70,10 +80,21 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU
         )
 
-        fun start(ctx: Context, url: String, title: String, itemId: String?, live: Boolean, startMs: Long = 0L) {
+        fun start(
+            ctx: Context,
+            url: String,
+            title: String,
+            itemId: String?,
+            live: Boolean,
+            startMs: Long = 0L,
+            /** La categoría del canal: con ella se carga la lista para zapear. */
+            padreId: String? = null,
+            categoria: String = ""
+        ) {
             ctx.startActivity(Intent(ctx, PlayerActivity::class.java)
                 .putExtra(EXTRA_URL, url).putExtra(EXTRA_TITLE, title)
-                .putExtra(EXTRA_ITEM, itemId).putExtra(EXTRA_LIVE, live).putExtra(EXTRA_START, startMs))
+                .putExtra(EXTRA_ITEM, itemId).putExtra(EXTRA_LIVE, live).putExtra(EXTRA_START, startMs)
+                .putExtra(EXTRA_PADRE, padreId).putExtra(EXTRA_CATEGORIA, categoria))
         }
     }
 
@@ -115,10 +136,21 @@ class PlayerActivity : ComponentActivity() {
     private var decAudio: String? = null
     private var perdidos = 0
     private var infoAbierta: AlertDialog? = null
-    private lateinit var barra: LinearLayout
-    private lateinit var estado: TextView
     private var ocultarJob: Job? = null
     private var relacion = 0
+
+    // ---- los mandos de directo, dibujados con Compose encima del vídeo (ver ui/Zapeo.kt)
+    private val ui = mutableStateOf(EstadoDirecto(titulo = ""))
+    private var canales: List<Item> = emptyList()
+    private var categoria = ""
+    private var padreId: String? = null
+    private var tecleado = ""
+    private var tecleoJob: Job? = null
+
+    /** Cambia lo que enseñan los mandos sin tener que repetir todo el estado. */
+    private fun ui(cambio: EstadoDirecto.() -> EstadoDirecto) {
+        ui.value = ui.value.cambio()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -129,6 +161,8 @@ class PlayerActivity : ComponentActivity() {
         live = intent.getBooleanExtra(EXTRA_LIVE, false)
         val startMs = intent.getLongExtra(EXTRA_START, 0L)
         itemId = intent.getStringExtra(EXTRA_ITEM)
+        padreId = intent.getStringExtra(EXTRA_PADRE)
+        categoria = intent.getStringExtra(EXTRA_CATEGORIA) ?: ""
 
         val prefs = Prefs(this)
         val selector = DefaultTrackSelector(this).apply {
@@ -171,43 +205,39 @@ class PlayerActivity : ComponentActivity() {
             controllerShowTimeoutMs = 5000
             contentDescription = titulo
         }
-        aviso = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(0xCC101010.toInt())
-                setStroke(dp(1), 0x33FFFFFF)
+        // Los mandos van dibujados con Compose ENCIMA del vídeo: es la única manera de que
+        // queden como la maqueta (lista de zapeo, ficha del canal, pastillas con su valor).
+        val mandos = ComposeView(this).apply {
+            setContent {
+                AuroraTheme {
+                    MandosDeDirecto(
+                        api, ui.value,
+                        AccionesDirecto(
+                            canal = { n -> zapeaA(n) },
+                            audio = { dialogoPistas(C.TRACK_TYPE_AUDIO) },
+                            subtitulos = { dialogoPistas(C.TRACK_TYPE_TEXT) },
+                            formato = { if (!cambiaDeFormato(null, "a mano")) reconectarMismoFormato() },
+                            imagen = { cambiaRelacion() },
+                            favorito = { marcaFavorito() },
+                            datos = { dialogoInfo() },
+                            lista = { ui { copy(listaVisible = !listaVisible) }; muestraMandos() }
+                        )
+                    )
+                }
             }
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            textSize = 13f
-            visibility = View.GONE
         }
-        // Arriba a la izquierda: el canal y lo que se está midiendo AHORA MISMO
-        estado = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            setPadding(dp(6), 0, dp(6), dp(8))
-            textSize = 13f
-            gravity = Gravity.CENTER
-        }
-        barra = barraDeMandos(p)
 
         val raiz = FrameLayout(this)
         raiz.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        // Arriba NO va nada: la imagen entra limpia. Los avisos y el nombre del canal van
-        // abajo, junto a los mandos, que es donde se mira.
-        raiz.addView(aviso, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        ).apply { bottomMargin = if (live) dp(118) else dp(190); leftMargin = dp(16); rightMargin = dp(16) })
-        raiz.addView(barra, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        ).apply { bottomMargin = if (live) dp(24) else dp(96) })
+        raiz.addView(mandos, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(raiz)
+        ui { copy(titulo = titulo) }
 
         if (live) {
             // Un toque en la imagen saca o quita los mandos
-            view.setOnClickListener { if (barra.visibility == View.VISIBLE) ocultaMandos() else muestraMandos() }
+            view.setOnClickListener { if (ui.value.visible) ocultaMandos() else muestraMandos() }
             view.isClickable = true
+            cargaLosCanales()
         } else {
             // En películas los mandos de AURA acompañan a la barra del reproductor
             view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visible ->
@@ -218,7 +248,7 @@ class PlayerActivity : ComponentActivity() {
         p.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
-                    aviso.visibility = View.GONE
+                    ui { copy(aviso = "") }
                     reproduciendoDesde = SystemClock.elapsedRealtime()
                     intentos.getOrNull(intento)?.let { Formatos.recuerda(itemId, it) }
                 }
@@ -227,7 +257,7 @@ class PlayerActivity : ComponentActivity() {
             override fun onRenderedFirstFrame() {
                 hayImagen = true
                 if (primerFrameEn == 0L) primerFrameEn = SystemClock.elapsedRealtime()
-                aviso.visibility = View.GONE
+                ui { copy(aviso = "") }
                 actualizaEstado()
             }
 
@@ -241,8 +271,7 @@ class PlayerActivity : ComponentActivity() {
                 // 0) «Te has quedado atrás del directo»: no es un fallo de verdad. Pasa cuando el
                 //    canal se adelanta mientras el aparato iba cargando. Se salta al directo y ya.
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-                    aviso.text = "Volviendo al directo…"
-                    aviso.visibility = View.VISIBLE
+                    ui { copy(aviso = "Volviendo al directo…") }
                     p.seekToDefaultPosition()
                     p.prepare()
                     p.playWhenReady = true
@@ -370,10 +399,9 @@ class PlayerActivity : ComponentActivity() {
                         .show()
                 } else {
                     Avisos.cierra(a)
-                    aviso.text = a.texto
-                    aviso.visibility = View.VISIBLE
+                    ui { copy(aviso = a.texto) }
                     delay(a.segundos.coerceIn(4, 60) * 1000L)
-                    if (aviso.text == a.texto) aviso.visibility = View.GONE
+                    if (ui.value.aviso == a.texto) ui { copy(aviso = "") }
                 }
             }
         }
@@ -394,95 +422,93 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    // ===================================================================== mandos de abajo
+    // ===================================================================== zapeo
     /**
-     * La barra de mandos de AURA: todo abajo, con icono y rótulo, y lo que cada botón hace a
-     * la vista. Lo que se puede tocar del canal está aquí y no escondido en menús.
+     * Carga los canales de la categoría de la que viene este, para poder saltar de uno a otro
+     * sin salir de la imagen. Si no se sabe de dónde viene, simplemente no hay lista: todo lo
+     * demás sigue funcionando igual.
      */
-    private fun barraDeMandos(p: ExoPlayer): LinearLayout {
-        val fila = filaDeMandos(p)
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            visibility = View.GONE
-            background = GradientDrawable().apply {
-                cornerRadius = dp(26).toFloat()
-                setColor(0xD9121212.toInt())
-                setStroke(dp(1), 0x26FFFFFF)
-            }
-            setPadding(dp(10), dp(10), dp(10), dp(8))
-            // El nombre del canal y lo que se está midiendo, AQUÍ, no arriba
-            addView(estado)
-            addView(fila)
+    private fun cargaLosCanales() {
+        val padre = padreId ?: return
+        lifecycleScope.launch {
+            val lista = runCatching { api.children(padre) }.getOrDefault(emptyList())
+                .filter { !it.isBrowsable }
+            if (lista.isEmpty()) return@launch
+            canales = lista
+            val n = lista.indexOfFirst { it.id == itemId }
+            ui { copy(canales = lista, actual = n, categoria = categoria) }
         }
     }
 
-    /** La fila de botones propiamente dicha. */
-    private fun filaDeMandos(p: ExoPlayer): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        if (live) {
-            addView(mando("⏯", "Pausa") { p.playWhenReady = !p.playWhenReady; muestraMandos() })
-        } else {
-            addView(mando("⏪", "−10 s") { p.seekTo((p.currentPosition - 10_000).coerceAtLeast(0)); muestraMandos() })
-            addView(mando("⏯", "Pausa") { p.playWhenReady = !p.playWhenReady; muestraMandos() })
-            addView(mando("⏩", "+30 s") { p.seekTo(p.currentPosition + 30_000); muestraMandos() })
+    /**
+     * Pone el canal que hace el número [n] de la lista. Da la vuelta por los dos extremos, que
+     * es lo que se espera al zapear: del último se pasa al primero.
+     */
+    private fun zapeaA(n: Int) {
+        if (canales.isEmpty()) return
+        val i = ((n % canales.size) + canales.size) % canales.size
+        val c = canales[i]
+        if (c.id == itemId) { muestraMandos(); return }
+        muestraMandos()
+        ui { copy(actual = i, aviso = "") }
+        lifecycleScope.launch {
+            val ms = runCatching { api.playbackInfo(c.id) }.getOrNull()
+            if (ms == null) {
+                ui { copy(aviso = "No se ha podido abrir ${nombreDeCanal(c.name)}") }
+                return@launch
+            }
+            currentSource = ms
+            val remoto = ms.path?.takeIf {
+                (ms.protocol ?: "").equals("Http", true) && (it.startsWith("http://") || it.startsWith("https://"))
+            }
+            val url = remoto ?: api.directStreamUrl(c.id, ms)
+            itemId = c.id
+            titulo = c.name
+            // Cada canal empieza de cero: su formato recordado, sus medidas y sus contadores
+            intentos = Stream.intentos(url, hlsPrimero = Formatos.preferido(c.id) != "TS")
+            intento = 0
+            reconexiones = 0
+            cambiosDeFormato = 0
+            poner(intentos.first())
+            player?.playWhenReady = true
+            revisaHlsEnParalelo()
+            actualizaEstado()
         }
-        addView(mando("🔊", "Audio") { dialogoPistas(C.TRACK_TYPE_AUDIO) })
-        addView(mando("💬", "Subtítulos") { dialogoPistas(C.TRACK_TYPE_TEXT) })
-        if (live) addView(mando("⇄", "Formato") { cambiaDeFormato(null, "a mano") || reconectarMismoFormato() })
-        addView(mando("⤢", "Imagen") { cambiaRelacion() })
-        if (live) addView(mando("↻", "Reconectar") { reconectar("a mano") })
-        addView(mando("ℹ", "Datos") { dialogoInfo() })
     }
 
-    /**
-     * Un botón de la barra: el icono dentro de su pastilla redonda y el rótulo debajo. Al
-     * tenerlo señalado, la pastilla se enciende con el azul de Jellyfin y el rótulo se aclara,
-     * para que desde el sofá se vea de un golpe dónde estás.
-     */
-    private fun mando(icono: String, rotulo: String, onClick: () -> Unit): LinearLayout {
-        val pastilla = GradientDrawable().apply {
-            cornerRadius = dp(16).toFloat()
-            setColor(0x1AFFFFFF)
-        }
-        val texto = TextView(this).apply {
-            text = rotulo
-            setTextColor(0xFF9A9A9A.toInt())
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(5), 0, 0)
-        }
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            isFocusable = true
-            isClickable = true
-            addView(TextView(this@PlayerActivity).apply {
-                text = icono
-                setTextColor(Color.WHITE)
-                textSize = 19f
-                gravity = Gravity.CENTER
-                background = pastilla
-                setPadding(dp(16), dp(10), dp(16), dp(10))
-            })
-            addView(texto)
-            setOnFocusChangeListener { _, tiene ->
-                pastilla.setColor(if (tiene) 0xFF00A4DC.toInt() else 0x1AFFFFFF)
-                texto.setTextColor(if (tiene) Color.WHITE else 0xFF9A9A9A.toInt())
-                if (tiene) muestraMandos()
-            }
-            setOnClickListener { onClick() }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = dp(2); marginEnd = dp(2) }
+    /** Se teclea un número: se espera un momento por si vienen más cifras y se salta allí. */
+    private fun teclea(c: Char) {
+        tecleado = (tecleado + c).takeLast(4)
+        ui { copy(tecleado = tecleado) }
+        tecleoJob?.cancel()
+        tecleoJob = lifecycleScope.launch {
+            delay(1400)
+            val buscado = tecleado.trimStart('0').ifBlank { "0" }
+            tecleado = ""
+            ui { copy(tecleado = "") }
+            val n = canales.indexOfFirst { numeroDeCanal(it.name).trimStart('0').ifBlank { "0" } == buscado }
+            if (n >= 0) zapeaA(n) else ui { copy(aviso = "No hay ningún canal con el número $buscado") }
         }
     }
+
+    /** Marca o desmarca el canal como favorito en Jellyfin. */
+    private fun marcaFavorito() {
+        val id = itemId ?: return
+        val nuevo = !ui.value.favorito
+        ui { copy(favorito = nuevo) }
+        muestraMandos()
+        lifecycleScope.launch {
+            runCatching { api.marcarFavorito(id, nuevo) }
+                .onFailure { ui { copy(favorito = !nuevo, aviso = "No se ha podido guardar el favorito") } }
+        }
+    }
+
+    // ===================================================================== mandos de directo
+
 
     /** Saca los mandos y el rótulo de estado, y los esconde solos a los 6 segundos. */
     private fun muestraMandos(ocultarEn: Long = 6000) {
-        barra.visibility = View.VISIBLE
+        ui { copy(visible = true) }
         actualizaEstado()
         ocultarJob?.cancel()
         if (ocultarEn <= 0) return
@@ -494,24 +520,35 @@ class PlayerActivity : ComponentActivity() {
 
     private fun ocultaMandos() {
         ocultarJob?.cancel()
-        barra.visibility = View.GONE
+        ui { copy(visible = false, listaVisible = false) }
     }
 
     /** El rótulo de arriba: el canal y lo que se está midiendo en este momento. */
+    /**
+     * Refresca lo que enseñan los mandos: el canal, el audio y los subtítulos elegidos y el
+     * formato en que se está pidiendo. Los códecs NO: esos están en «Datos», a un botón.
+     */
     private fun actualizaEstado() {
-        if (barra.visibility != View.VISIBLE) return
-        val p = player ?: return
-        val url = intentos.getOrNull(intento) ?: ""
-        val v = p.videoFormat
-        val a = p.audioFormat
-        val tecnico = listOfNotNull(
-            Stream.formato(url).takeIf { live },
-            Motor.resolucion(v).takeIf { it != "—" },
-            Motor.nombreCodec(v).takeIf { it != "—" },
-            Motor.nombreCodec(a).takeIf { it != "—" },
-            Motor.canales(a?.channelCount ?: Format.NO_VALUE).takeIf { it != "—" }
-        ).joinToString(" · ")
-        estado.text = if (tecnico.isBlank()) titulo else "$titulo\n$tecnico"
+        val p = player
+        val a = p?.audioFormat
+        val subs = p?.currentTracks?.groups?.firstOrNull { g ->
+            g.type == C.TRACK_TYPE_TEXT && (0 until g.length).any { g.isTrackSelected(it) }
+        }
+        ui {
+            copy(
+                titulo = titulo,
+                audio = listOfNotNull(
+                    a?.language?.let { Motor.idioma(it) },
+                    Motor.canales(a?.channelCount ?: Format.NO_VALUE).takeIf { it != "—" }
+                ).joinToString(" ").ifBlank { "—" },
+                subtitulos = if (subs == null) "No" else Motor.idioma(
+                    (0 until subs.length).firstOrNull { subs.isTrackSelected(it) }
+                        ?.let { subs.getTrackFormat(it).language } ?: ""
+                ),
+                formato = Stream.formato(intentos.getOrNull(intento) ?: "").takeIf { live } ?: "",
+                hora = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+            )
+        }
     }
 
     /** Cómo se encaja la imagen en la pantalla: ajustada, llena, recortada o estirada. */
@@ -524,9 +561,8 @@ class PlayerActivity : ComponentActivity() {
         )
         relacion = (relacion + 1) % modos.size
         view.resizeMode = modos[relacion].first
-        aviso.text = "Imagen: ${modos[relacion].second}"
-        aviso.visibility = View.VISIBLE
-        lifecycleScope.launch { delay(1500); aviso.visibility = View.GONE }
+        ui { copy(aviso = "Imagen: ${modos[relacion].second}") }
+        lifecycleScope.launch { delay(1500); ui { copy(aviso = "") } }
         muestraMandos()
     }
 
@@ -538,8 +574,7 @@ class PlayerActivity : ComponentActivity() {
             cambiosDeFormato++
             val url = intentos[intento]
             Formatos.recuerda(itemId, url)
-            aviso.text = "${Stream.formato(url)} · a mano"
-            aviso.visibility = View.VISIBLE
+            ui { copy(aviso = "${Stream.formato(url)} · a mano") }
             poner(url)
             player?.playWhenReady = true
         }
@@ -610,8 +645,7 @@ class PlayerActivity : ComponentActivity() {
         avisoSinSonido = true
         val p = player ?: return
         val f = p.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }?.getTrackFormat(0)
-        aviso.text = "Sin sonido: el canal emite en ${Motor.nombreCodec(f)} y este aparato no lo descodifica"
-        aviso.visibility = View.VISIBLE
+        ui { copy(aviso = "Sin sonido: el canal emite en ${Motor.nombreCodec(f)} y este aparato no lo descodifica") }
     }
 
     /**
@@ -765,8 +799,7 @@ class PlayerActivity : ComponentActivity() {
         }
         val url = intentos.getOrElse(intento) { intentos.first() }
         val espera = min(1000L shl min(reconexiones - 1, 2), 4000L)
-        aviso.text = "Reconectando · $motivo · ${Stream.formato(url)}"
-        aviso.visibility = View.VISIBLE
+        ui { copy(aviso = "Reconectando · $motivo · ${Stream.formato(url)}") }
         // Se suelta ya lo que hubiera guardado: así la reconexión no arrastra memoria
         p.stop()
         p.clearMediaItems()
@@ -829,8 +862,7 @@ class PlayerActivity : ComponentActivity() {
         val siguiente = intentos[intento]
         // Se recuerda ya: la próxima vez este canal arranca directamente en el formato bueno
         Formatos.recuerda(itemId, siguiente)
-        aviso.text = "${Stream.formato(siguiente)} · $motivo"
-        aviso.visibility = View.VISIBLE
+        ui { copy(aviso = "${Stream.formato(siguiente)} · $motivo") }
         poner(siguiente)
         player?.playWhenReady = true
         return true
@@ -994,9 +1026,18 @@ class PlayerActivity : ComponentActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val p = player ?: return super.onKeyDown(keyCode, event)
         // Cualquier tecla de moverse saca los mandos (y en directo, les da el foco)
-        if (keyCode in DIRECCIONES && barra.visibility != View.VISIBLE) {
+        // Arriba y abajo zapean; cualquier otra tecla de moverse saca los mandos
+        if (live && canales.size > 1 && (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_CHANNEL_UP)) {
+            zapeaA(ui.value.actual - 1); return true
+        }
+        if (live && canales.size > 1 && (keyCode == KeyEvent.KEYCODE_DPAD_DOWN || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN)) {
+            zapeaA(ui.value.actual + 1); return true
+        }
+        if (live && keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
+            teclea('0' + (keyCode - KeyEvent.KEYCODE_0)); return true
+        }
+        if (keyCode in DIRECCIONES && !ui.value.visible) {
             muestraMandos()
-            if (live) barra.getChildAt(0)?.requestFocus()
             return true
         }
         when (keyCode) {

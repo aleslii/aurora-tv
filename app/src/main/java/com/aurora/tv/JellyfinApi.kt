@@ -136,7 +136,8 @@ class JellyfinApi(private val prefs: Prefs) {
             imageAspect = if (o.has("PrimaryImageAspectRatio")) o.optDouble("PrimaryImageAspectRatio") else null,
             seriesId = o.optString("SeriesId", "").ifBlank { null },
             seriesImageTag = o.optString("SeriesPrimaryImageTag", "").ifBlank { null },
-            sinVer = ud?.let { if (it.has("UnplayedItemCount")) it.optInt("UnplayedItemCount") else null }
+            sinVer = ud?.let { if (it.has("UnplayedItemCount")) it.optInt("UnplayedItemCount") else null },
+            parentId = o.optString("ParentId", "").ifBlank { null }
         )
     }
 
@@ -392,6 +393,11 @@ class JellyfinApi(private val prefs: Prefs) {
     /** Crea una lista vacía, para poder llenarla después. */
     suspend fun crearListaVacia(nombre: String): String = crearLista(nombre, null)
 
+    /** Marca o desmarca un título como favorito del usuario. */
+    suspend fun marcarFavorito(itemId: String, si: Boolean) {
+        call(if (si) "POST" else "DELETE", "/Users/$userId/FavoriteItems/$itemId")
+    }
+
     // ---------------------------------------------------------------- devolverle al plugin lo medido
     /**
      * Le cuenta al plugin lo que el canal está emitiendo DE VERDAD, medido aquí mientras se ve.
@@ -475,7 +481,23 @@ class JellyfinApi(private val prefs: Prefs) {
             .put("DeviceId", prefs.deviceId)
             .put("DeviceName", Build.MANUFACTURER + " " + Build.MODEL)
             .toString()
-        val j = JSONObject(call("POST", "/AuroraTv/Login", body))
+        val respuesta = try {
+            call("POST", "/AuroraTv/Login", body)
+        } catch (e: Exception) {
+            val m = e.message.orEmpty()
+            // Mientras el plugin no tenga montada la entrada por código, contesta 404
+            if (m.contains("404") || m.contains("405")) {
+                throw IllegalStateException(
+                    "Tu proveedor todavía no ha activado la entrada por código. " +
+                        "De momento entra con tu usuario y contraseña."
+                )
+            }
+            if (m.contains("401") || m.contains("403")) {
+                throw IllegalStateException("Ese código no vale o ya ha caducado. Pídele uno nuevo a tu proveedor.")
+            }
+            throw e
+        }
+        val j = JSONObject(respuesta)
         prefs.token = j.getString("AccessToken")
         prefs.userId = j.getString("UserId")
         prefs.userName = j.optString("UserName", "")
