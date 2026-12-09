@@ -165,8 +165,13 @@ class LectorActivity : ComponentActivity() {
               h1,h2,h3{font-family:sans-serif;color:#fff}
             </style>
         """.trimIndent()
-        val conEstilo = if (html.contains("<head", true)) html.replaceFirst(Regex("<head[^>]*>", RegexOption.IGNORE_CASE)) { it.value + estilo }
-        else "<html><head>$estilo</head><body>$html</body></html>"
+        // El estilo se cuela justo después de <head>; si el capítulo no lo trae, se envuelve entero
+        val cabecera = Regex("<head[^>]*>", RegexOption.IGNORE_CASE).find(html)
+        val conEstilo = if (cabecera != null) {
+            html.substring(0, cabecera.range.last + 1) + estilo + html.substring(cabecera.range.last + 1)
+        } else {
+            "<html><head>$estilo</head><body>$html</body></html>"
+        }
         web.loadDataWithBaseURL(capitulos[actual].parentFile?.toURI()?.toString(), conEstilo, "text/html", "utf-8", null)
     }
 

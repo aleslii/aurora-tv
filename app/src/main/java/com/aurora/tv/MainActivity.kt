@@ -250,16 +250,14 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
         }
     }
 
-    if (avisoVpnTv) AlertDialog(
+    if (avisoVpnTv) M3AlertDialog(
         onDismissRequest = { avisoVpnTv = false },
         icon = { Icon(Icons.Rounded.Warning, null, tint = Bad, modifier = Modifier.size(42.dp)) },
         title = { Text("Sin VPN", fontWeight = FontWeight.Black, fontSize = 26.sp) },
         text = {
             Text(
-                "Tu conexión NO va por una VPN.
-
-Para ver los canales conviene encenderla antes: " +
-                    "sin ella, tu operador ve lo que estás viendo.",
+                "Tu conexión NO va por una VPN.\n\n" +
+                    "Para ver los canales conviene encenderla antes: sin ella, tu operador ve lo que estás viendo.",
                 fontSize = 16.sp, lineHeight = 22.sp
             )
         },
