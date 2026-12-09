@@ -38,7 +38,12 @@ data class Item(
     val isFolder: Boolean = false,
     val childCount: Int? = null,
     /** Proporción de la imagen principal (ancho/alto): >1 = apaisada (logos de canales, carpetas…) */
-    val imageAspect: Double? = null
+    val imageAspect: Double? = null,
+    /** Serie a la que pertenece un episodio, con SU carátula: los episodios casi nunca traen una. */
+    val seriesId: String? = null,
+    val seriesImageTag: String? = null,
+    /** Episodios sin ver de una serie (el globito azul de Jellyfin y Moonfin). */
+    val sinVer: Int? = null
 ) : Parcelable {
     /** Se navega dentro (carpeta, biblioteca, colección) en vez de abrir la ficha. */
     val isBrowsable: Boolean

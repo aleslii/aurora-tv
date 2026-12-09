@@ -31,6 +31,11 @@ class Prefs(context: Context) {
         set(v) = p.edit().putBoolean("avisarSinVpn", v).apply()
 
     /** Por qué capítulo iba cada libro, para seguir donde se dejó. */
+    /** Tamaño de letra del lector de libros, en puntos. */
+    var tamanoLetra: Int
+        get() = p.getInt("tamanoLetra", 18)
+        set(v) = p.edit().putInt("tamanoLetra", v).apply()
+
     fun porDondeIba(libro: String): Int = p.getInt("libro_$libro", 0)
     fun guardaPorDonde(libro: String, capitulo: Int) = p.edit().putInt("libro_$libro", capitulo).apply()
 

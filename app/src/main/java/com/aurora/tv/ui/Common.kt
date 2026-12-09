@@ -68,6 +68,8 @@ fun PosterCard(
     /** Valoración, en dorado, como en las fichas de cine. */
     nota: Double? = null,
     nuevo: Boolean = false,
+    /** Episodios sin ver de una serie: el globito azul, como en Jellyfin y Moonfin. */
+    contador: Int? = null,
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -100,6 +102,11 @@ fun PosterCard(
             }
             // Esquina de arriba a la derecha: carpeta con su cuenta, o el rótulo que toque
             Row(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (contador != null && contador > 0) Text(
+                    if (contador > 99) "99+" else "$contador",
+                    color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(JfBlue).padding(horizontal = 7.dp, vertical = 3.dp)
+                )
                 if (nuevo) Text(
                     "NUEVO", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Black,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(JfGradient).padding(horizontal = 6.dp, vertical = 2.dp)

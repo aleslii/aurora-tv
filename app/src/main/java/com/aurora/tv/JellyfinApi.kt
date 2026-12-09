@@ -133,7 +133,10 @@ class JellyfinApi(private val prefs: Prefs) {
             collectionType = o.optString("CollectionType", "").ifBlank { null },
             isFolder = o.optBoolean("IsFolder", false),
             childCount = if (o.has("ChildCount")) o.optInt("ChildCount") else null,
-            imageAspect = if (o.has("PrimaryImageAspectRatio")) o.optDouble("PrimaryImageAspectRatio") else null
+            imageAspect = if (o.has("PrimaryImageAspectRatio")) o.optDouble("PrimaryImageAspectRatio") else null,
+            seriesId = o.optString("SeriesId", "").ifBlank { null },
+            seriesImageTag = o.optString("SeriesPrimaryImageTag", "").ifBlank { null },
+            sinVer = ud?.let { if (it.has("UnplayedItemCount")) it.optInt("UnplayedItemCount") else null }
         )
     }
 
@@ -210,8 +213,21 @@ class JellyfinApi(private val prefs: Prefs) {
 
     fun backdropUrl(item: Item): String? = imageUrl(item.id, item.backdropTag, "Backdrop", 1080)
 
+    /**
+     * Las direcciones por las que se puede traer el fichero original de un libro, en orden.
+     *
+     * La primera, `/Items/{id}/File`, es la que usa Moonfin (es `getFile` del SDK de Jellyfin):
+     * se trata como una lectura normal de la biblioteca. La segunda, `/Items/{id}/Download`,
+     * SOLO funciona si el usuario tiene activado en Jellyfin el permiso de descargar contenido,
+     * y es la que daba 403. Se prueban las dos y se deja la que conteste.
+     */
+    fun fileUrls(id: String): List<String> = listOf(
+        "$server/Items/$id/File?api_key=$token",
+        "$server/Items/$id/Download?api_key=$token"
+    )
+
     /** Descarga directa del fichero (libros). */
-    fun downloadUrl(id: String): String = "$server/Items/$id/Download?api_key=$token"
+    fun downloadUrl(id: String): String = fileUrls(id).first()
 
     /** La cabecera de autorización, para quien tenga que descargar por su cuenta (el lector). */
     fun cabeceraAuth(): String = "MediaBrowser Token=\"$token\""

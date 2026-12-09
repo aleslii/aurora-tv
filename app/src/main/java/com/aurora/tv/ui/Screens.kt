@@ -168,10 +168,33 @@ private fun subtitleOf(i: Item): String? = when (i.type) {
     else -> i.year?.toString()
 }
 
-/** Imagen apaisada (canales, episodios, carpetas con logo…) o póster vertical. */
-private fun isWide(i: Item): Boolean =
-    i.type == "TvChannel" || i.type == "Episode" || i.type == "CollectionFolder" || i.type == "UserView" ||
-        (i.imageAspect ?: 0.0) > 1.2
+/**
+ * La proporción REAL de la carátula: la que manda el servidor en `PrimaryImageAspectRatio`.
+ *
+ * Es lo que hace Moonfin, y por eso allí sale todo entero y en su sitio: el arte apaisado de
+ * las categorías de TV, el logo vertical de los canales de adultos y las portadas de los
+ * libros. AURA ya no adivina la forma de la tarjeta por el tipo de elemento; solo cuando el
+ * servidor no dice nada se usa lo de siempre.
+ */
+fun aspectoDe(i: Item): Float {
+    val a = i.imageAspect?.toFloat()
+    if (a != null && a > 0.2f && a < 3f) return a
+    return when {
+        i.type == "Episode" || i.type == "TvChannel" || i.type == "CollectionFolder" || i.type == "UserView" -> 16f / 9f
+        i.isBrowsable -> 16f / 9f
+        else -> 2f / 3f
+    }
+}
+
+private fun isWide(i: Item): Boolean = aspectoDe(i) > 1.2f
+
+/**
+ * La carátula del elemento y, si no tiene (los episodios casi nunca traen una), la de SU SERIE.
+ * Así no quedan huecos negros en «Añadido recientemente», que era lo que se veía mal.
+ */
+fun caratula(api: JellyfinApi, i: Item, alto: Int = 450): String? =
+    api.imageUrl(i.id, i.imageTag, height = alto)
+        ?: i.seriesId?.let { s -> api.imageUrl(s, i.seriesImageTag, height = alto) }
 
 private fun progressOf(i: Item): Float =
     if (i.runTimeTicks != null && i.runTimeTicks > 0) i.resumeTicks.toFloat() / i.runTimeTicks else 0f
@@ -272,14 +295,12 @@ fun ItemGrid(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit, forceW
         ItemList(api, l, onClick, clave)
         return
     }
-    // Las carpetas y categorías llevan arte apaisado (16:9) y los canales y películas, póster.
-    // Si TODO son carpetas, la rejilla entera va en apaisado, que es como se ve bien.
-    val soloCarpetas = l.isNotEmpty() && l.all { it.isBrowsable }
-    val wide = when (mirada) {
-        Mirada.APAISADA -> true
-        Mirada.POSTER -> soloCarpetas
-        Mirada.LISTA -> false
-        null -> forceWide ?: (soloCarpetas || l.count { isWide(it) } * 2 > l.size)
+    // El ancho de la columna lo marca la forma de la MAYORÍA de las carátulas; la forma de
+    // cada tarjeta, la suya propia. «Apaisada» en el selector de vista sí lo fuerza todo.
+    val wide = when {
+        mirada == Mirada.APAISADA -> true
+        forceWide != null -> forceWide
+        else -> l.count { isWide(it) } * 2 > l.size
     }
     val estado = remember(clave) { LazyGridState(if (clave != null) Memoria.scroll[clave] ?: 0 else 0, 0) }
     if (clave != null) DisposableEffect(clave) {
@@ -295,21 +316,24 @@ fun ItemGrid(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit, forceW
     ) {
         items(l, key = { it.id }) { i ->
             val canal = esCanal(i)
-            // Mezcla de carpetas y canales en la misma lista: cada tarjeta con su forma
-            val apaisada = if (canal) false else if (i.isBrowsable) true else wide
-            val apaisadaFoto = apaisada && !canal && i.type != "Episode" && i.backdropTag != null
+            // Cada tarjeta con la forma de SU carátula (la que dice el servidor)
+            val asp = if (mirada == Mirada.APAISADA) 16f / 9f else aspectoDe(i)
+            // Sin carátula propia pero con fondo: antes el fondo que una tarjeta vacía
+            val usaFondo = i.imageTag == null && i.seriesImageTag == null && i.backdropTag != null
             PosterCard(
                 title = if (canal) nombreCanal(i) else i.name,
                 subtitle = if (canal) programaDe(i) else subtitleOf(i),
-                imageUrl = if (apaisadaFoto) api.imageUrl(i.id, i.backdropTag, "Backdrop", 400) else api.imageUrl(i.id, i.imageTag, height = 450),
-                width = posterWidth(wide), aspect = if (apaisada) 16f / 9f else 2f / 3f,
+                imageUrl = if (usaFondo) api.imageUrl(i.id, i.backdropTag, "Backdrop", 400) else caratula(api, i),
+                width = posterWidth(wide), aspect = if (usaFondo) 16f / 9f else asp,
                 badge = if (!canal && i.played && !i.isBrowsable) "VISTO" else null,
                 progress = progressOf(i),
-                entera = canal,
+                // Solo se encaja a la fuerza cuando el servidor no dice la proporción
+                entera = canal && i.imageAspect == null,
                 carpeta = i.isBrowsable,
                 cuantos = i.childCount,
                 nota = if (canal) null else i.communityRating,
                 nuevo = esNuevo(i),
+                contador = if (i.type == "Series") i.sinVer else null,
                 onClick = { onClick(i) }
             )
         }
@@ -523,12 +547,18 @@ fun HomeTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
                 val nextL = next.await()
                 val latestL = latest.awaitAll()
                 val orden = secciones.await().ifEmpty { listOf("smalllibrarytiles", "resume", "nextup", "latestmedia") }
+                // Como Moonfin: «lo empezado» y «lo siguiente» van en UNA fila, lo empezado
+                // delante, y de lo siguiente solo lo que no estuviera ya empezado.
+                val enMarcha = resumeL + nextL.filter { n -> resumeL.none { it.id == n.id } }
+                var puesta = false
                 orden.forEach { seccion ->
                     when (seccion) {
                         "smalllibrarytiles", "librarytiles", "librarybuttons" -> rows.add(FILAS_BIBLIOTECAS to views)
-                        "resume" -> if (resumeL.isNotEmpty()) rows.add("Seguir viendo" to resumeL)
-                        "nextup" -> if (nextL.isNotEmpty()) rows.add("Siguiente episodio" to nextL)
-                        "latestmedia" -> latestL.forEach { (v, l) -> if (l.isNotEmpty()) rows.add("Recién añadido en ${v.name}" to l) }
+                        "resume", "nextup" -> if (!puesta && enMarcha.isNotEmpty()) {
+                            rows.add("Continuar viendo y A continuación" to enMarcha)
+                            puesta = true
+                        }
+                        "latestmedia" -> latestL.forEach { (v, l) -> if (l.isNotEmpty()) rows.add("Añadido recientemente en ${v.name}" to l) }
                         // «livetv», «resumeaudio» y «resumebook» no se usan en AURA
                     }
                 }
@@ -536,7 +566,7 @@ fun HomeTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
                 if (rows.none { it.first == FILAS_BIBLIOTECAS } && views.isNotEmpty()) rows.add(FILAS_BIBLIOTECAS to views)
                 misListas.await().takeIf { it.isNotEmpty() }?.let { rows.add("Mis listas" to it) }
             }
-            val hero = rows.firstOrNull { it.first.startsWith("Recién") }?.second
+            val hero = rows.firstOrNull { it.first.startsWith("Añadido") }?.second
                 ?.filter { it.backdropTag != null && (it.type == "Movie" || it.type == "Series") }?.take(6) ?: emptyList()
             data = HomeData(hero, views, rows.filter { it.second.isNotEmpty() })
         } catch (e: Exception) {
@@ -563,15 +593,23 @@ fun HomeTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
                     return@items
                 }
                 SectionTitle(titulo)
-                val wideRow = titulo == "Seguir viendo" || titulo == "Siguiente episodio" || lista.count { isWide(it) } * 2 > lista.size
+                // Como en Moonfin: las filas de Inicio van en póster, y un episodio enseña el
+                // póster de SU serie, no un fotograma suelto sin carátula.
+                val wideRow = lista.count { isWide(it) } * 2 > lista.size
                 LazyRow(contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(lista, key = { it.id }) { i ->
-                        val img = if (wideRow && i.type != "Episode" && i.backdropTag != null) api.imageUrl(i.id, i.backdropTag, "Backdrop", 360)
-                        else api.imageUrl(i.id, i.imageTag, height = 400)
+                        val canal = esCanal(i)
+                        val usaFondo = i.imageTag == null && i.seriesImageTag == null && i.backdropTag != null
                         PosterCard(
-                            title = i.name, subtitle = subtitleOf(i), imageUrl = img,
-                            width = posterWidth(wideRow), aspect = if (wideRow) 16f / 9f else 2f / 3f,
+                            title = if (canal) nombreCanal(i) else i.name,
+                            subtitle = subtitleOf(i),
+                            imageUrl = if (usaFondo) api.imageUrl(i.id, i.backdropTag, "Backdrop", 360) else caratula(api, i, 400),
+                            width = posterWidth(wideRow),
+                            aspect = if (usaFondo) 16f / 9f else aspectoDe(i),
                             progress = progressOf(i),
+                            entera = canal && i.imageAspect == null,
+                            nuevo = esNuevo(i),
+                            contador = if (i.type == "Series") i.sinVer else null,
                             onClick = { onOpen(i) }
                         )
                     }
@@ -649,13 +687,14 @@ fun Browser(
     val filtro = recordarFiltro(clave, filtroInicial)
     val claveLista = clave + ":" + filtro.value.orden.name + (if (filtro.value.desc) ":desc" else ":asc") +
         (if (filtro.value.orden == Orden.ALEATORIO) ":" + filtro.value.semilla else "")
-    var list by remember(claveLista) { mutableStateOf(Memoria.listas[claveLista]) }
+    // El teclado del PIN no se reutiliza de la memoria: lo lleva el plugin y tiene estado.
+    var list by remember(claveLista) { mutableStateOf(Memoria.listas[claveLista]?.takeIf { !esTeclado(it) }) }
     var error by remember(claveLista) { mutableStateOf("") }
 
     BackHandler(enabled = path.isNotEmpty()) { path.removeAt(path.lastIndex) }
 
     LaunchedEffect(claveLista) {
-        if (Memoria.listas[claveLista] != null) return@LaunchedEffect
+        if (list != null) return@LaunchedEffect
         error = ""
         val por = filtro.value.orden.servidor
         val desc = filtro.value.desc
@@ -667,7 +706,7 @@ fun Browser(
             if (root.canalTv || current.canalTv) l = l.map { it.copy(canalTv = true) }
             // Biblioteca sin estructura de carpetas: se enseña todo directamente
             if (l.isEmpty() && path.isEmpty() && !todo) l = api.descendants(root.id, allTypes, sortBy = por, desc = desc)
-            Memoria.listas[claveLista] = l
+            if (!esTeclado(l)) Memoria.listas[claveLista] = l
             list = l
         } catch (e: Exception) {
             error = e.message ?: "Error"
@@ -852,7 +891,10 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onOpen: (Item) -> Unit) {
     }
     LaunchedEffect(cat?.id) {
         val c = cat ?: return@LaunchedEffect
-        channels = Memoria.listas[c.id]
+        // El teclado del PIN NO se guarda en memoria: lo lleva el plugin y tiene estado (va
+        // recordando los dígitos ya tecleados). Una lista guardada de antes era justo lo que
+        // pintaba el teclado mal la primera vez, hasta que se pulsaba una tecla.
+        channels = Memoria.listas[c.id]?.takeIf { !esTeclado(it) }
         if (channels == null) {
             channels = runCatching {
                 // Primero los hijos directos: si la categoría está protegida con PIN, lo que hay
@@ -864,7 +906,7 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onOpen: (Item) -> Unit) {
                 } else {
                     directos
                 }
-                lista.also { Memoria.listas[c.id] = it }
+                lista.also { if (!esTeclado(it)) Memoria.listas[c.id] = it }
             }.getOrElse { error = it.message ?: "Error"; emptyList() }
         }
     }
@@ -874,8 +916,8 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onOpen: (Item) -> Unit) {
             l == null -> Loading()
             l.isEmpty() -> Message("No hay canales en esta categoría")
             esTeclado(l) -> Teclado(l, "") { i -> onOpen(i) }
-            // Canales en vertical, tipo póster, con el logo entero dentro de la tarjeta
-            else -> ItemGrid(api, l, onOpen, forceWide = false, clave = cat?.id)
+            // Cada canal con la forma de su propio logo, la que diga el servidor
+            else -> ItemGrid(api, l, onOpen, clave = cat?.id)
         }
     }
     val c = cats
@@ -1059,7 +1101,7 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
                 modifier = Modifier.focusRequester(playFocus),
                 onClick = {
                     when {
-                        libro -> LectorActivity.abrir(ctx, api.downloadUrl(item.id), item.name, item.id, item.container ?: "epub")
+                        libro -> LectorActivity.abrir(ctx, item.name, item.id, item.container ?: "epub")
                         // Pedir un canal sin VPN: se avisa antes, en grande
                         canal && !Vpn.activa(ctx) -> avisoVpn = true
                         else -> scope.launch { playItem(ctx, api, item, false, onProblem) }

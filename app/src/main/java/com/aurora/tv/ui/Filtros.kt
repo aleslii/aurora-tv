@@ -71,7 +71,10 @@ enum class Orden(val etiqueta: String, val servidor: String) {
     NOMBRE("Nombre", "SortName"),
     EPISODIO("Temporada y episodio", "ParentIndexNumber,IndexNumber,SortName"),
     ESTRENO("Fecha de estreno", "PremiereDate,ProductionYear,SortName"),
-    ANADIDO("Fecha en que se añadió", "DateCreated,SortName"),
+    ANADIDO("Fecha de adición", "DateCreated,SortName"),
+    /** Series con episodio nuevo delante: el «Fecha de Episodio Añadido» de Jellyfin y Moonfin. */
+    EPISODIO_NUEVO("Fecha de Episodio Añadido", "DateLastContentAdded,SortName"),
+    JUGADO("Jugado por última vez", "DatePlayed,SortName"),
     VALORACION("Valoración de la comunidad", "CommunityRating,SortName"),
     DURACION("Duración", "Runtime,SortName"),
     ALEATORIO("Aleatorio", "Random")
