@@ -53,6 +53,10 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var api: JellyfinApi
     private var itemId: String? = null
 
+    /** Las formas de pedir este canal (HLS primero, TS después). Ver Stream. */
+    private var intentos: List<String> = emptyList()
+    private var intento = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -105,6 +109,11 @@ class PlayerActivity : ComponentActivity() {
 
         p.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                // Antes de rendirse: si este canal se puede pedir de otra forma (HLS -> TS), se
+                // cambia al vuelo, sin preguntar y sin salir de la pantalla. Es lo que hace que un
+                // canal con códecs que la lista HLS no admite acabe sonando por TS.
+                if (cambiaDeFormato(error)) return
+
                 val msg = when (error.errorCode) {
                     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
                     PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
@@ -127,8 +136,10 @@ class PlayerActivity : ComponentActivity() {
             }
         })
 
-        p.setMediaItem(MediaItem.fromUri(url))
-        p.prepare()
+        // Un canal se pide primero en HLS y, si no arranca, en TS. Una película es una sola dirección.
+        intentos = if (live) Stream.intentos(url, hlsPrimero = true) else listOf(url)
+        intento = 0
+        poner(intentos.first())
         if (!live && startMs > 0) p.seekTo(startMs)
         p.playWhenReady = true
 
@@ -144,6 +155,47 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Pone a reproducir una de las formas del canal. */
+    private fun poner(url: String) {
+        val p = player ?: return
+        p.setMediaItem(MediaItem.fromUri(url))
+        p.prepare()
+    }
+
+    /**
+     * ¿Este fallo se arregla pidiendo el canal de otra forma? Son los fallos de contenedor, de
+     * códec o de respuesta del panel; los de red no (ahí cambiar de formato no sirve de nada).
+     */
+    private fun cambiaDeFormato(error: PlaybackException): Boolean {
+        if (intento + 1 >= intentos.size) return false
+        val vale = when (error.errorCode) {
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE,
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED -> true
+            else -> false
+        }
+        if (!vale) return false
+
+        intento++
+        val siguiente = intentos[intento]
+        android.widget.Toast.makeText(
+            this,
+            "Cambiando a ${Stream.formato(siguiente)}…",
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+        poner(siguiente)
+        player?.playWhenReady = true
+        return true
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
