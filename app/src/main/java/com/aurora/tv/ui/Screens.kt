@@ -36,6 +36,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,6 +93,7 @@ import com.aurora.tv.DeviceCaps
 import com.aurora.tv.Item
 import com.aurora.tv.JellyfinApi
 import com.aurora.tv.LectorActivity
+import com.aurora.tv.Libro
 import com.aurora.tv.M3u
 import com.aurora.tv.M3uChannel
 import com.aurora.tv.MediaSource
@@ -192,9 +194,13 @@ private fun isWide(i: Item): Boolean = aspectoDe(i) > 1.2f
  * La carátula del elemento y, si no tiene (los episodios casi nunca traen una), la de SU SERIE.
  * Así no quedan huecos negros en «Añadido recientemente», que era lo que se veía mal.
  */
-fun caratula(api: JellyfinApi, i: Item, alto: Int = 450): String? =
-    api.imageUrl(i.id, i.imageTag, height = alto)
-        ?: i.seriesId?.let { s -> api.imageUrl(s, i.seriesImageTag, height = alto) }
+fun caratula(api: JellyfinApi, i: Item, alto: Int = 450, preferirSerie: Boolean = false): String? {
+    val deLaSerie = i.seriesId?.let { s -> api.imageUrl(s, i.seriesImageTag, height = alto) }
+    // En las filas de Inicio manda el póster de la serie (es lo que hace Moonfin); dentro de
+    // una temporada, en cambio, cada episodio enseña su propio fotograma.
+    if (preferirSerie && deLaSerie != null) return deLaSerie
+    return api.imageUrl(i.id, i.imageTag, height = alto) ?: deLaSerie
+}
 
 private fun progressOf(i: Item): Float =
     if (i.runTimeTicks != null && i.runTimeTicks > 0) i.resumeTicks.toFloat() / i.runTimeTicks else 0f
@@ -239,13 +245,55 @@ fun BackHeader(title: String, onBack: (() -> Unit)?, trailing: @Composable () ->
 fun esTeclado(lista: List<Item>): Boolean =
     lista.count { it.name.trim().length == 1 && it.name.trim()[0].isDigit() } >= 8
 
+/**
+ * ¿Esta carpeta es la PUERTA del PIN? Dentro no hay canales: hay las formas de teclear el PIN
+ * («Teclado», «QR»…). Es importante saberlo porque aquí NO se puede bajar a los descendientes:
+ * el teclado lleva dentro otro teclado por cada dígito, y bajar devolvía el mismo teclado
+ * repetido una y otra vez (las filas de números repetidos).
+ */
+fun esPuertaDePin(lista: List<Item>): Boolean = lista.any { i ->
+    val n = i.name.trim().lowercase()
+    n == "teclado" || n == "qr" || n == "entrar" || n.contains("pin de")
+}
+
+/**
+ * «Añadido recientemente» como lo enseña Moonfin: cuando lo que ha entrado son episodios, lo
+ * que se ve es LA SERIE con su carátula, no el fotograma suelto de cada episodio. El servidor
+ * debería agruparlo él (GroupItems), pero no siempre lo hace, así que se agrupa aquí.
+ */
+fun agrupaSeries(lista: List<Item>): List<Item> {
+    val vistas = HashSet<String>()
+    val salida = ArrayList<Item>()
+    lista.forEach { i ->
+        val serie = i.seriesId
+        if ((i.type == "Episode" || i.type == "Season") && !serie.isNullOrBlank()) {
+            if (!vistas.add(serie)) return@forEach
+            salida.add(
+                i.copy(
+                    id = serie,
+                    name = i.seriesName?.takeIf { it.isNotBlank() } ?: i.name,
+                    type = "Series",
+                    imageTag = i.seriesImageTag,
+                    imageAspect = null,
+                    backdropTag = null,
+                    seriesName = null, indexNumber = null, parentIndexNumber = null,
+                    overview = "", runTimeTicks = null, resumeTicks = 0L, isFolder = false
+                )
+            )
+        } else salida.add(i)
+    }
+    return salida.distinctBy { it.id }
+}
+
 /** Teclado numérico para el PIN de adultos: teclas grandes y lo demás debajo. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Teclado(lista: List<Item>, titulo: String, onPulsar: (Item) -> Unit) {
+    // Una tecla por dígito: si por lo que sea llegan repetidas, se queda la primera de cada una
     val teclas = lista.filter { it.name.trim().length == 1 && it.name.trim()[0].isDigit() }
+        .distinctBy { it.name.trim() }
         .sortedBy { it.name.trim() }
-    val otras = lista - teclas.toSet()
+    val otras = (lista - teclas.toSet()).distinctBy { it.name.trim() }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -558,7 +606,11 @@ fun HomeTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
                             rows.add("Continuar viendo y A continuación" to enMarcha)
                             puesta = true
                         }
-                        "latestmedia" -> latestL.forEach { (v, l) -> if (l.isNotEmpty()) rows.add("Añadido recientemente en ${v.name}" to l) }
+                        "latestmedia" -> latestL.forEach { (v, l0) ->
+                            // Series y miniseries: la fila enseña LA SERIE, no sus episodios
+                            val l = agrupaSeries(l0)
+                            if (l.isNotEmpty()) rows.add("Añadido recientemente en ${v.name}" to l)
+                        }
                         // «livetv», «resumeaudio» y «resumebook» no se usan en AURA
                     }
                 }
@@ -593,19 +645,35 @@ fun HomeTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
                     return@items
                 }
                 SectionTitle(titulo)
-                // Como en Moonfin: las filas de Inicio van en póster, y un episodio enseña el
-                // póster de SU serie, no un fotograma suelto sin carátula.
-                val wideRow = lista.count { isWide(it) } * 2 > lista.size
+                // Como en Moonfin: en Inicio un episodio se enseña con el PÓSTER y el NOMBRE de
+                // su serie, y debajo el episodio. Nada de fotogramas sueltos mezclados con
+                // carátulas, que era lo que se veía mal en series y miniseries.
+                val deSerie = lista.map { it.seriesId != null && it.type == "Episode" }
+                val wideRow = lista.indices.count { isWide(lista[it]) && !deSerie[it] } * 2 > lista.size
                 LazyRow(contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(lista, key = { it.id }) { i ->
+                    itemsIndexed(lista, key = { _, i -> i.id }) { n, i ->
                         val canal = esCanal(i)
-                        val usaFondo = i.imageTag == null && i.seriesImageTag == null && i.backdropTag != null
+                        val conSerie = deSerie[n]
+                        val usaFondo = !conSerie && i.imageTag == null && i.backdropTag != null
                         PosterCard(
-                            title = if (canal) nombreCanal(i) else i.name,
-                            subtitle = subtitleOf(i),
-                            imageUrl = if (usaFondo) api.imageUrl(i.id, i.backdropTag, "Backdrop", 360) else caratula(api, i, 400),
+                            title = when {
+                                canal -> nombreCanal(i)
+                                conSerie -> i.seriesName?.takeIf { it.isNotBlank() } ?: i.name
+                                else -> i.name
+                            },
+                            // Arriba la serie, debajo el episodio: «T4E4 · Purificación»
+                            subtitle = if (conSerie) listOfNotNull(
+                                i.parentIndexNumber?.let { s -> "T$s" + (i.indexNumber?.let { "E$it" } ?: "") },
+                                i.name.takeIf { it.isNotBlank() }
+                            ).joinToString(" · ") else subtitleOf(i),
+                            imageUrl = if (usaFondo) api.imageUrl(i.id, i.backdropTag, "Backdrop", 360)
+                            else caratula(api, i, 400, preferirSerie = conSerie),
                             width = posterWidth(wideRow),
-                            aspect = if (usaFondo) 16f / 9f else aspectoDe(i),
+                            aspect = when {
+                                usaFondo -> 16f / 9f
+                                conSerie -> 2f / 3f
+                                else -> aspectoDe(i)
+                            },
                             progress = progressOf(i),
                             entera = canal && i.imageAspect == null,
                             nuevo = esNuevo(i),
@@ -732,8 +800,10 @@ fun Browser(
                 if (i.isBrowsable) path.add(i) else onOpen(i)
             }
             else -> {
-                // Los filtros solo salen si hay algo que filtrar (no en una lista de solo carpetas)
-                if (l.any { !it.isBrowsable }) BarraFiltros(l, filtro.value) { filtro.value = it }
+                // La barra de ordenar y filtrar sale SIEMPRE en una biblioteca, igual que en
+                // Jellyfin: antes desaparecía en cuanto la carpeta solo tenía subcarpetas, y por
+                // eso en SERIES no había manera de ordenar por episodio.
+                BarraFiltros(l, filtro.value) { filtro.value = it }
                 val vista = aplicar(l, filtro.value)
                 if (vista.isEmpty()) Message("Ningún elemento con estos filtros")
                 else ItemGrid(
@@ -897,11 +967,14 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onOpen: (Item) -> Unit) {
         channels = Memoria.listas[c.id]?.takeIf { !esTeclado(it) }
         if (channels == null) {
             channels = runCatching {
-                // Primero los hijos directos: si la categoría está protegida con PIN, lo que hay
-                // dentro es el teclado, y pedir los descendientes mezclaba los de varios niveles
-                // (de ahí las filas de ceros). Solo se baja a los descendientes si son canales.
+                // Primero los hijos directos. Si la categoría está protegida con PIN, lo que hay
+                // dentro es el teclado o la puerta del PIN: ahí NO se puede bajar a los
+                // descendientes, porque el teclado lleva dentro otro teclado por cada dígito y
+                // volvían todos mezclados (las filas de números repetidos). Solo se baja cuando
+                // la categoría tiene subcarpetas de canales de verdad.
                 val directos = api.children(c.id).map { it.copy(canalTv = true) }
-                val lista = if (directos.any { it.isBrowsable } && !esTeclado(directos)) {
+                val puerta = esTeclado(directos) || esPuertaDePin(directos)
+                val lista = if (directos.any { it.isBrowsable } && !puerta) {
                     api.descendants(c.id).map { it.copy(canalTv = true) }
                 } else {
                     directos
@@ -1048,6 +1121,16 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
         }
     }
     LaunchedEffect(item.id) { if (!canal) ficha = api.ficha(item.id) }
+    // Sinopsis del libro: si el servidor no la tiene (pasa casi siempre, porque Jellyfin no la
+    // rellena al escanear), se saca de la ficha que el propio EPUB lleva dentro.
+    // null = todavía buscando; "" = el libro tampoco la trae
+    var sinopsisLibro by remember(item.id) { mutableStateOf<String?>(null) }
+    if (libro) LaunchedEffect(item.id, ficha.sinopsis) {
+        if (item.overview.isNotBlank() || ficha.sinopsis.isNotBlank()) sinopsisLibro = ""
+        else sinopsisLibro = runCatching {
+            Libro.sinopsisDelFichero(ctx, Prefs(ctx), item.id, item.container ?: "epub")
+        }.getOrDefault("")
+    }
     if (listasAbierto) DialogoListas(api, item) { listasAbierto = false }
     if (avisoVpn) AlertDialog(
         onDismissRequest = { avisoVpn = false },
@@ -1138,14 +1221,19 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
                 }
             }
         }
-        // La sinopsis: la del listado o, si no venía (pasa con los libros), la de la ficha
-        val sinopsis = item.overview.ifBlank { ficha.sinopsis }
+        // La sinopsis: la del listado, la de la ficha del servidor o, en los libros, la que
+        // el propio EPUB lleva dentro.
+        val sinopsis = item.overview.ifBlank { ficha.sinopsis }.ifBlank { sinopsisLibro.orEmpty() }
         if (sinopsis.isNotBlank()) {
             Spacer(Modifier.height(16.dp))
             Text(sinopsis, color = JfText, fontSize = 15.sp, lineHeight = 21.sp)
         } else if (libro) {
             Spacer(Modifier.height(16.dp))
-            Text("Este libro no tiene sinopsis en el servidor.", color = JfMuted, fontSize = 14.sp)
+            Text(
+                if (sinopsisLibro == null) "Buscando la sinopsis dentro del libro…"
+                else "Este libro no trae sinopsis, ni en el servidor ni dentro del fichero.",
+                color = JfMuted, fontSize = 14.sp
+            )
         }
         // Reparto, dirección y estudios (como la ficha de Jellyfin)
         if (ficha.direccion.isNotEmpty()) {

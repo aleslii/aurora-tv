@@ -80,6 +80,23 @@ enum class Orden(val etiqueta: String, val servidor: String) {
     ALEATORIO("Aleatorio", "Random")
 }
 
+/**
+ * Los criterios que tienen sentido con lo que hay en esta carpeta, como en Jellyfin y Moonfin:
+ * «Temporada y episodio» solo donde hay episodios, y «Fecha de Episodio Añadido» donde puede
+ * haber series (incluso si lo que se está viendo ahora mismo son sus carpetas).
+ */
+fun ordenesPara(lista: List<Item>): List<Orden> {
+    val tipos = lista.map { it.type }.toSet()
+    val puedeHaberSeries = "Series" in tipos || "Season" in tipos || lista.any { it.isBrowsable }
+    return Orden.entries.filter { o ->
+        when (o) {
+            Orden.EPISODIO -> "Episode" in tipos
+            Orden.EPISODIO_NUEVO -> puedeHaberSeries
+            else -> true
+        }
+    }
+}
+
 /** Sección «Filtros» del panel de Jellyfin. */
 enum class Marca(val etiqueta: String) {
     SIN_VER("Sin reproducir"),
@@ -219,7 +236,7 @@ fun BarraFiltros(lista: List<Item>, filtro: Filtro, onCambio: (Filtro) -> Unit) 
         title = { Text("Ordenar por") },
         text = {
             Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
-                Orden.entries.forEach { o ->
+                ordenesPara(lista).forEach { o ->
                     Opcion(o.etiqueta, filtro.orden == o, redonda = true) {
                         onCambio(filtro.copy(orden = o, semilla = if (o == Orden.ALEATORIO) filtro.semilla + 1 else filtro.semilla))
                     }

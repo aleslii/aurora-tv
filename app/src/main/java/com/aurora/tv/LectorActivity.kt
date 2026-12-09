@@ -25,10 +25,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.zip.ZipInputStream
 
 /**
  * Lector de libros de AURA. El libro se abre DENTRO de la app, sin mandar a nadie fuera:
@@ -107,60 +103,12 @@ class LectorActivity : ComponentActivity() {
     }
 
     // ------------------------------------------------------------------ descarga
-    /**
-     * Trae el fichero del libro. Se prueban por orden las direcciones de [JellyfinApi.fileUrls]:
-     * primero la de biblioteca (la que usa Moonfin) y, si esa no está, la de descarga. Solo si
-     * fallan las dos se da el error, y con la explicación de qué hay que tocar en el servidor.
-     */
-    private suspend fun descargar(ext: String): File = withContext(Dispatchers.IO) {
-        val destino = File(cacheDir, "libros/${id}.${ext.ifBlank { "bin" }}")
-        destino.parentFile?.mkdirs()
-        if (destino.exists() && destino.length() > 0) return@withContext destino
-
-        val api = JellyfinApi(prefs)
-        var ultimoCodigo = 0
-        var ultimoTexto = ""
-        for (url in api.fileUrls(id)) {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20000
-                readTimeout = 60000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "AURA/${BuildConfig.VERSION_NAME}")
-                // El testigo va también en la cabecera: hay servidores que no admiten api_key en la URL
-                setRequestProperty("Authorization", api.cabeceraAuth())
-                setRequestProperty("X-Emby-Authorization", api.cabeceraAuth())
-            }
-            val codigo = runCatching { conn.responseCode }.getOrDefault(0)
-            if (codigo in 200..299) {
-                conn.inputStream.use { entrada -> FileOutputStream(destino).use { salida -> entrada.copyTo(salida) } }
-                conn.disconnect()
-                if (destino.length() == 0L) throw IllegalStateException("El fichero del libro ha llegado vacío.")
-                return@withContext destino
-            }
-            ultimoCodigo = codigo
-            ultimoTexto = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
-            conn.disconnect()
-        }
-        throw IllegalStateException(explicacion(ultimoCodigo, ultimoTexto))
-    }
-
-    /** El error en cristiano, diciendo qué hay que tocar en el servidor cuando toca. */
-    private fun explicacion(codigo: Int, texto: String): String = when (codigo) {
-        403 -> "El servidor no deja traer este libro (403).\n\n" +
-            "En Jellyfin, Panel de control → Usuarios → tu usuario → Perfil, hay que marcar " +
-            "«Permitir la descarga de contenido multimedia».\n\n" +
-            "AURA ya lo intenta primero por la vía de biblioteca, que no pide ese permiso; si " +
-            "aun así contesta 403, es que el usuario tampoco tiene acceso a la biblioteca de libros."
-        401 -> "La sesión ha caducado. Sal y vuelve a entrar en AURA."
-        404 -> "El servidor no encuentra el fichero de este libro.\n\n" +
-            "Suele pasar cuando el fichero se movió o se borró y la biblioteca no se ha vuelto a escanear."
-        0 -> "No se ha podido conectar con el servidor."
-        else -> "No se ha podido traer el libro. El servidor contestó $codigo. " + texto.take(160)
-    }
+    /** Trae el fichero del libro (lo comparte con la ficha, así que se baja una sola vez). */
+    private suspend fun descargar(ext: String): File = Libro.fichero(this, prefs, id, ext)
 
     // ------------------------------------------------------------------ EPUB
     private suspend fun mostrarEpub(fichero: File) {
-        val carpeta = withContext(Dispatchers.IO) { descomprimir(fichero) } ?: run {
+        val carpeta = withContext(Dispatchers.IO) { Libro.descomprimir(this@LectorActivity, fichero, id) } ?: run {
             estado.text = "El EPUB está dañado o no se ha podido abrir."
             return
         }
@@ -326,24 +274,6 @@ class LectorActivity : ComponentActivity() {
         porcentaje.text = "${(actual * 100 / capitulos.size.coerceAtLeast(1))} %"
         if (avance.progress != actual) avance.progress = actual
     }
-
-    private fun descomprimir(epub: File): File? = runCatching {
-        val destino = File(cacheDir, "libros/${id}_abierto")
-        if (destino.exists() && (destino.listFiles()?.isNotEmpty() == true)) return@runCatching destino
-        destino.mkdirs()
-        ZipInputStream(epub.inputStream().buffered()).use { zip ->
-            while (true) {
-                val entrada = zip.nextEntry ?: break
-                if (entrada.isDirectory) continue
-                // Nada de salirse de la carpeta (los zip pueden traer rutas con ..)
-                val salida = File(destino, entrada.name).canonicalFile
-                if (!salida.path.startsWith(destino.canonicalFile.path)) continue
-                salida.parentFile?.mkdirs()
-                FileOutputStream(salida).use { f -> zip.copyTo(f) }
-            }
-        }
-        destino
-    }.getOrNull()
 
     /** Los capítulos, en el orden que manda el índice del EPUB (el OPF y su «spine»). */
     private fun capitulosDe(carpeta: File): List<File> {
