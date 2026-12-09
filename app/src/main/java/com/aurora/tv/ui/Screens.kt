@@ -155,7 +155,7 @@ fun esNuevo(i: Item): Boolean {
  * por el nombre: hay canales sin programación y antes se colaban como si fueran películas,
  * con la carátula recortada y sin su formato.
  */
-fun esCanal(i: Item): Boolean = i.canalTv || i.type == "TvChannel" || i.name.contains("▶")
+fun esCanal(i: Item): Boolean = !i.isBrowsable && (i.canalTv || i.type == "TvChannel" || i.name.contains("▶"))
 
 fun nombreCanal(i: Item): String = i.name.substringBefore("▶").trim().trimEnd('·', ' ')
 
@@ -272,10 +272,14 @@ fun ItemGrid(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit, forceW
         ItemList(api, l, onClick, clave)
         return
     }
+    // Las carpetas y categorías llevan arte apaisado (16:9) y los canales y películas, póster.
+    // Si TODO son carpetas, la rejilla entera va en apaisado, que es como se ve bien.
+    val soloCarpetas = l.isNotEmpty() && l.all { it.isBrowsable }
     val wide = when (mirada) {
         Mirada.APAISADA -> true
-        Mirada.POSTER -> false
-        else -> forceWide ?: (l.count { isWide(it) } * 2 > l.size)
+        Mirada.POSTER -> soloCarpetas
+        Mirada.LISTA -> false
+        null -> forceWide ?: (soloCarpetas || l.count { isWide(it) } * 2 > l.size)
     }
     val estado = remember(clave) { LazyGridState(if (clave != null) Memoria.scroll[clave] ?: 0 else 0, 0) }
     if (clave != null) DisposableEffect(clave) {
@@ -291,12 +295,14 @@ fun ItemGrid(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit, forceW
     ) {
         items(l, key = { it.id }) { i ->
             val canal = esCanal(i)
-            val apaisadaFoto = wide && !canal && i.type != "Episode" && i.backdropTag != null
+            // Mezcla de carpetas y canales en la misma lista: cada tarjeta con su forma
+            val apaisada = if (canal) false else if (i.isBrowsable) true else wide
+            val apaisadaFoto = apaisada && !canal && i.type != "Episode" && i.backdropTag != null
             PosterCard(
                 title = if (canal) nombreCanal(i) else i.name,
                 subtitle = if (canal) programaDe(i) else subtitleOf(i),
                 imageUrl = if (apaisadaFoto) api.imageUrl(i.id, i.backdropTag, "Backdrop", 400) else api.imageUrl(i.id, i.imageTag, height = 450),
-                width = posterWidth(wide), aspect = if (wide) 16f / 9f else 2f / 3f,
+                width = posterWidth(wide), aspect = if (apaisada) 16f / 9f else 2f / 3f,
                 badge = if (!canal && i.played && !i.isBrowsable) "VISTO" else null,
                 progress = progressOf(i),
                 entera = canal,
@@ -656,6 +662,9 @@ fun Browser(
         try {
             var l = if (todo && path.isEmpty()) api.descendants(root.id, allTypes, sortBy = por, desc = desc)
             else api.children(current.id, sortBy = por, desc = desc)
+            // Si se viene de la biblioteca de canales (por ejemplo tras el PIN de adultos), lo
+            // que hay dentro son canales: se marcan para que salgan con su logo y su ficha.
+            if (root.canalTv || current.canalTv) l = l.map { it.copy(canalTv = true) }
             // Biblioteca sin estructura de carpetas: se enseña todo directamente
             if (l.isEmpty() && path.isEmpty() && !todo) l = api.descendants(root.id, allTypes, sortBy = por, desc = desc)
             Memoria.listas[claveLista] = l
@@ -846,7 +855,16 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onOpen: (Item) -> Unit) {
         channels = Memoria.listas[c.id]
         if (channels == null) {
             channels = runCatching {
-                api.descendants(c.id).map { it.copy(canalTv = true) }.also { Memoria.listas[c.id] = it }
+                // Primero los hijos directos: si la categoría está protegida con PIN, lo que hay
+                // dentro es el teclado, y pedir los descendientes mezclaba los de varios niveles
+                // (de ahí las filas de ceros). Solo se baja a los descendientes si son canales.
+                val directos = api.children(c.id).map { it.copy(canalTv = true) }
+                val lista = if (directos.any { it.isBrowsable } && !esTeclado(directos)) {
+                    api.descendants(c.id).map { it.copy(canalTv = true) }
+                } else {
+                    directos
+                }
+                lista.also { Memoria.listas[c.id] = it }
             }.getOrElse { error = it.message ?: "Error"; emptyList() }
         }
     }
@@ -1025,7 +1043,7 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
             if (canal) item.channelNumber?.let { "Canal $it" } else item.year?.toString(),
             item.officialRating,
             item.communityRating?.let { "★ %.1f".format(it) },
-            item.runTimeTicks?.takeIf { it > 0 && !canal }?.let { t -> val m = t / 600_000_000; if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" },
+            item.runTimeTicks?.takeIf { it > 0 && !canal && !libro }?.let { t -> val m = t / 600_000_000; if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" },
             item.genres.take(3).joinToString(", ").ifBlank { null }
         ))
         Spacer(Modifier.height(18.dp))
@@ -1078,9 +1096,14 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
                 }
             }
         }
-        if (item.overview.isNotBlank()) {
+        // La sinopsis: la del listado o, si no venía (pasa con los libros), la de la ficha
+        val sinopsis = item.overview.ifBlank { ficha.sinopsis }
+        if (sinopsis.isNotBlank()) {
             Spacer(Modifier.height(16.dp))
-            Text(item.overview, color = JfText, fontSize = 15.sp, lineHeight = 21.sp)
+            Text(sinopsis, color = JfText, fontSize = 15.sp, lineHeight = 21.sp)
+        } else if (libro) {
+            Spacer(Modifier.height(16.dp))
+            Text("Este libro no tiene sinopsis en el servidor.", color = JfMuted, fontSize = 14.sp)
         }
         // Reparto, dirección y estudios (como la ficha de Jellyfin)
         if (ficha.direccion.isNotEmpty()) {
@@ -1141,6 +1164,8 @@ fun SeriesScreen(api: JellyfinApi, series: Item, onOpen: (Item) -> Unit, onBack:
     var seasons by remember { mutableStateOf<List<Item>?>(null) }
     var season by remember { mutableStateOf<Item?>(null) }
     var episodes by remember { mutableStateOf<List<Item>?>(null) }
+    // Orden de los episodios, como en Jellyfin: del primero al último o al revés
+    var alReves by rememberSaveable(series.id) { mutableStateOf(false) }
     LaunchedEffect(series.id) {
         seasons = runCatching { api.seasons(series.id) }.getOrDefault(emptyList())
         season = seasons?.firstOrNull()
@@ -1166,9 +1191,16 @@ fun SeriesScreen(api: JellyfinApi, series: Item, onOpen: (Item) -> Unit, onBack:
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
                     items(seasons ?: emptyList(), key = { it.id }) { s -> SelectChip(s.name, s.id == season?.id, { season = s }) }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    SelectChip("Episodio 1 → último", !alReves, { alReves = false })
+                    SelectChip("Último → 1", alReves, { alReves = true })
+                }
                 Spacer(Modifier.height(8.dp))
             }
-            val e = episodes
+            val e = episodes?.let { lista ->
+                val porNumero = lista.sortedWith(compareBy({ it.parentIndexNumber ?: 0 }, { it.indexNumber ?: 0 }))
+                if (alReves) porNumero.reversed() else porNumero
+            }
             when {
                 e == null -> item { Box(Modifier.height(200.dp)) { Loading() } }
                 e.isEmpty() -> item { Text("Sin episodios", color = JfMuted) }

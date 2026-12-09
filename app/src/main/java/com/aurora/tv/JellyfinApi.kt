@@ -175,13 +175,21 @@ class JellyfinApi(private val prefs: Prefs) {
     private fun orden(desc: Boolean) = if (desc) "Descending" else "Ascending"
 
     /** Recién añadido en una biblioteca (igual que la pantalla de inicio de Jellyfin). */
+    /**
+     * Lo último que ha entrado en una biblioteca. `GroupItems=true` es lo que hace la web de
+     * Jellyfin: en series no enseña episodios sueltos (que muchas veces no tienen carátula),
+     * sino la SERIE con su póster, que es lo que se espera ver.
+     */
     suspend fun latestIn(parentId: String, limit: Int = 24): List<Item> =
-        parseItems(call("GET", "/Users/$userId/Items/Latest?ParentId=$parentId&Limit=$limit&Fields=$fields&ImageTypeLimit=1"))
+        parseItems(call("GET", "/Users/$userId/Items/Latest?ParentId=$parentId&Limit=$limit&GroupItems=true&Fields=$fields&ImageTypeLimit=1"))
             .distinctBy { it.id }
 
-    /** Siguiente episodio de las series que se están viendo. */
+    /**
+     * Siguiente episodio DE LAS SERIES QUE SE ESTÁN VIENDO. Con `DisableFirstEpisode=true` no
+     * se cuelan series que no se han empezado nunca, que era lo que no cuadraba.
+     */
     suspend fun nextUp(): List<Item> =
-        parseItems(call("GET", "/Shows/NextUp?userId=$userId&Limit=20&Fields=$fields"))
+        parseItems(call("GET", "/Shows/NextUp?userId=$userId&Limit=20&DisableFirstEpisode=true&EnableRewatching=false&EnableTotalRecordCount=false&Fields=$fields"))
 
     suspend fun resume(): List<Item> =
         parseItems(call("GET", "/Users/$userId/Items/Resume?Limit=20&MediaTypes=Video&Fields=$fields"))
@@ -204,6 +212,9 @@ class JellyfinApi(private val prefs: Prefs) {
 
     /** Descarga directa del fichero (libros). */
     fun downloadUrl(id: String): String = "$server/Items/$id/Download?api_key=$token"
+
+    /** La cabecera de autorización, para quien tenga que descargar por su cuenta (el lector). */
+    fun cabeceraAuth(): String = "MediaBrowser Token=\"$token\""
 
     // ---------------------------------------------------------------- reproducción (solo directa)
     /**
@@ -348,6 +359,8 @@ class JellyfinApi(private val prefs: Prefs) {
     // ---------------------------------------------------------------- ficha completa
     /** Datos de la ficha que no vienen en los listados: lema, reparto, estudios y tráilers. */
     data class Ficha(
+        /** La sinopsis completa, por si el listado no la traía (pasa con los libros). */
+        val sinopsis: String = "",
         val tagline: String = "",
         val reparto: List<Pair<String, String>> = emptyList(),
         val direccion: List<String> = emptyList(),
@@ -376,7 +389,7 @@ class JellyfinApi(private val prefs: Prefs) {
             val t = tr.getJSONObject(it)
             (t.optString("Name", "Tráiler").ifBlank { "Tráiler" }) to t.optString("Url", "")
         }.filter { it.second.startsWith("http") }
-        Ficha(tag, reparto, direccion, estudios, trailers)
+        Ficha(j.optString("Overview", ""), tag, reparto, direccion, estudios, trailers)
     }.getOrDefault(Ficha())
 
     // ---------------------------------------------------------------- plugin

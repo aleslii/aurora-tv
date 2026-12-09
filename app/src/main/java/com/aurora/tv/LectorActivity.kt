@@ -84,9 +84,10 @@ class LectorActivity : ComponentActivity() {
         setContentView(estado)
 
         lifecycleScope.launch {
-            val fichero = runCatching { descargar(url, ext) }.getOrNull()
+            val intento = runCatching { descargar(url, ext) }
+            val fichero = intento.getOrNull()
             if (fichero == null) {
-                estado.text = "No se ha podido descargar el libro."
+                estado.text = "No se ha podido descargar el libro.\n\n" + (intento.exceptionOrNull()?.message ?: "")
                 return@launch
             }
             when {
@@ -108,9 +109,20 @@ class LectorActivity : ComponentActivity() {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20000
             readTimeout = 60000
+            instanceFollowRedirects = true
             setRequestProperty("User-Agent", "AURA/${BuildConfig.VERSION_NAME}")
+            // El testigo va también en la cabecera: algunos servidores no admiten api_key en la URL
+            setRequestProperty("Authorization", JellyfinApi(prefs).cabeceraAuth())
+        }
+        val codigo = conn.responseCode
+        if (codigo !in 200..299) {
+            val detalle = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
+            conn.disconnect()
+            throw IllegalStateException("El servidor contestó $codigo. " + detalle.take(160))
         }
         conn.inputStream.use { entrada -> FileOutputStream(destino).use { salida -> entrada.copyTo(salida) } }
+        conn.disconnect()
+        if (destino.length() == 0L) throw IllegalStateException("El fichero ha llegado vacío.")
         destino
     }
 
