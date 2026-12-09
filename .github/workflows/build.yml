@@ -49,7 +49,19 @@ jobs:
           AURORA_KEY_ALIAS: ${{ secrets.AURORA_KEY_ALIAS }}
           AURORA_KEY_PASSWORD: ${{ secrets.AURORA_KEY_PASSWORD }}
         run: |
-          gradle assembleRelease --no-daemon --stacktrace
+          # Maven Central devuelve 429 («demasiadas peticiones») de vez en cuando al bajar
+          # las dependencias: se reintenta tres veces antes de dar la compilación por fallida.
+          for intento in 1 2 3; do
+            echo "::group::Compilación, intento $intento"
+            if gradle assembleRelease --no-daemon --stacktrace; then
+              echo "::endgroup::"
+              break
+            fi
+            echo "::endgroup::"
+            if [ "$intento" = "3" ]; then echo "::error::La compilación ha fallado tres veces."; exit 1; fi
+            echo "::warning::Intento $intento fallido; se reintenta en 45 s."
+            sleep 45
+          done
           cp app/build/outputs/apk/release/app-release.apk aura.apk
 
       - uses: actions/upload-artifact@v4
