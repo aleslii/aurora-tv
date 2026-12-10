@@ -76,7 +76,6 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import com.aurora.tv.Compatibilidad
 import com.aurora.tv.Item
 import com.aurora.tv.JellyfinApi
 import com.aurora.tv.Motor
@@ -170,8 +169,8 @@ fun PantallaDeTv(
                     (ms.protocol ?: "").equals("Http", true) && it.startsWith("http")
                 }
                 val base = suyo ?: api.directStreamUrl(canal.id, ms)
-                // La misma decisión que el reproductor grande: por los códecs del servidor (ffprobe)
-                direcciones = Stream.intentos(base, hlsPrimero = Compatibilidad.tsPorFicha(ms) == null)
+                // La norma: HLS primero y TS solo si falla
+                direcciones = Stream.intentos(base)
                 intento = 0
                 pon(direcciones.firstOrNull() ?: base)
             }.onFailure { problema = it.message ?: "No se ha podido abrir el canal" }
@@ -183,15 +182,12 @@ fun PantallaDeTv(
             override fun onIsPlayingChanged(va: Boolean) { reproduciendo = va }
             override fun onTracksChanged(t: androidx.media3.common.Tracks) {
                 pistas++
-                // Lo que de verdad lleva el canal: si en HLS no va bien, se pasa al TS en el acto
+                // Solo si NINGUNA pista de audio del HLS se puede descodificar se pasa al TS
                 val enHls = Stream.formato(direcciones.getOrNull(intento) ?: "") == "HLS"
                 if (enHls && intento + 1 < direcciones.size) {
-                    val g = t.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
-                    val audio = g?.let { gg ->
-                        (0 until gg.length).firstOrNull { gg.isTrackSelected(it) }?.let { gg.getTrackFormat(it) }
-                            ?: gg.getTrackFormat(0)
-                    }
-                    if (Compatibilidad.motivoParaPedirloEnTs(reproductor.videoFormat, audio) != null) {
+                    val audios = t.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                    val sePuede = audios.any { g -> (0 until g.length).any { g.isTrackSupported(it) } }
+                    if (audios.isNotEmpty() && !sePuede) {
                         intento += 1
                         pon(direcciones[intento])
                     }
@@ -367,7 +363,14 @@ fun PantallaDeTv(
                                         c = c,
                                         puesto = c.id == elegido?.id,
                                         onElegir = { elegido = c; favorito = c.favorite },
-                                        onVer = { elegido = c; favorito = c.favorite; arranca(c) }
+                                        onVer = {
+                                            // Con el visor encendido, cambiar de canal ya lo arranca
+                                            // el efecto de abajo: pedirlo dos veces era el retraso
+                                            val mismo = c.id == elegido?.id
+                                            elegido = c
+                                            favorito = c.favorite
+                                            if (mismo || !enMarcha) arranca(c)
+                                        }
                                     )
                                 }
                             }

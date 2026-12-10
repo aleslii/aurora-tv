@@ -369,8 +369,8 @@ class PlayerActivity : ComponentActivity() {
         // formato equivocado. Solo cuenta lo que funcionó la última vez en ESTE canal; si no
         // hay antecedente, se arranca en HLS (es lo que antes da imagen) y se mide sobre la
         // marcha: la lista .m3u8 en paralelo, la imagen y el sonido de verdad.
-        val hlsPrimero = Formatos.preferido(itemId)?.let { it != "TS" }
-            ?: (Compatibilidad.tsPorFicha(currentSource) == null)
+        // La norma: HLS primero. TS solo si el HLS falla de verdad (o se eligió a mano)
+        val hlsPrimero = Formatos.preferido(itemId) != "TS"
         intentos = if (live) Stream.intentos(url, hlsPrimero = hlsPrimero) else listOf(url)
         intento = 0
         poner(intentos.first())
@@ -576,11 +576,7 @@ class PlayerActivity : ComponentActivity() {
             itemId = c.id
             titulo = c.name
             // Cada canal empieza de cero: su formato recordado, sus medidas y sus contadores
-            intentos = Stream.intentos(
-                url,
-                hlsPrimero = Formatos.preferido(c.id)?.let { it != "TS" }
-                    ?: (Compatibilidad.tsPorFicha(ms) == null)
-            )
+            intentos = Stream.intentos(url, hlsPrimero = Formatos.preferido(c.id) != "TS")
             intento = 0
             reconexiones = 0
             cambiosDeFormato = 0
@@ -817,19 +813,9 @@ class PlayerActivity : ComponentActivity() {
         if (grupos.isEmpty()) return
         val enHls = Stream.formato(intentos.getOrNull(intento) ?: "") == "HLS"
 
-        // 1) Lo primero y lo más rápido: ¿lo que lleva el canal es de lo que NO va dentro de un
-        //    HLS? (la lista está en Compatibilidad.kt). No se espera a ver si suena, porque hay
-        //    casos —el MP2 es uno— en los que el descodificador arranca y aun así no sale nada.
-        if (enHls) {
-            val audio = grupos.firstOrNull()?.let { g ->
-                (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) }
-                    ?: g.getTrackFormat(0)
-            }
-            val motivo = Compatibilidad.motivoParaPedirloEnTs(p.videoFormat, audio)
-            if (motivo != null && cambiaDeFormato(null, motivo)) return
-        }
-
-        // 2) Y si además no hay ni una pista que este aparato pueda descodificar, se dice.
+        // Solo se deja el HLS por una prueba objetiva: que NINGUNA pista de audio se pueda
+        // descodificar. Ya no se cambia por el nombre del códec (AC3, MP2…): si el aparato lo
+        // descodifica, el HLS se queda y no se pierde tiempo en reconectar.
         val sePuede = grupos.any { g -> (0 until g.length).any { g.isTrackSupported(it) } }
         if (sePuede) return
         if (enHls && cambiaDeFormato(null, "el audio que declara el HLS no se puede descodificar")) return

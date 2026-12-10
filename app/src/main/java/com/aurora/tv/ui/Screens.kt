@@ -122,10 +122,12 @@ suspend fun playItem(
     // AURA, uno encima de otro. Por eso se mira si es canal de verdad.
     live: Boolean = esCanal(item),
     /** El nombre de la categoría del canal, para enseñarlo en la lista de zapeo. */
-    categoria: String = ""
+    categoria: String = "",
+    /** La fuente que la ficha ya pidió: así no se vuelve a preguntar al panel (cada pregunta cuesta un turno). */
+    fuente: MediaSource? = null
 ) {
     try {
-        val ms = api.playbackInfo(item.id)
+        val ms = fuente ?: api.playbackInfo(item.id)
         val r = DeviceCaps.check(ctx, ms)
         if (!r.ok) {
             onProblem("${r.resumen}\n\n" + r.problemas.joinToString("\n") { "• $it" } + "\n\nNo se reproduce y no se pide al servidor que lo convierta.")
@@ -1184,7 +1186,7 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
         title = { Text("Sin VPN", fontWeight = FontWeight.Black, fontSize = 24.sp) },
         text = { Text("Vas a abrir un canal y tu conexión no va por una VPN.", fontSize = 16.sp, lineHeight = 22.sp) },
         confirmButton = {
-            TextButton(onClick = { avisoVpn = false; scope.launch { playItem(ctx, api, item, false, onProblem) } }) {
+            TextButton(onClick = { avisoVpn = false; scope.launch { playItem(ctx, api, item, false, onProblem, fuente = ms) } }) {
                 Text("Ver igualmente")
             }
         },
@@ -1234,7 +1236,7 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
                         libro -> LectorActivity.abrir(ctx, item.name, item.id, item.container ?: "epub")
                         // Pedir un canal sin VPN: se avisa antes, en grande
                         canal && !Vpn.activa(ctx) -> avisoVpn = true
-                        else -> scope.launch { playItem(ctx, api, item, false, onProblem) }
+                        else -> scope.launch { playItem(ctx, api, item, false, onProblem, fuente = ms) }
                     }
                 })
             if (resume && !canal) TvButton("Desde el principio", icon = Icons.Rounded.Replay, primary = false,
