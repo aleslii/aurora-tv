@@ -202,7 +202,9 @@ enum class Dest(val label: String, val icon: ImageVector) {
 private val PRINCIPALES = listOf(Dest.INICIO, Dest.TV, Dest.PELICULAS, Dest.SERIES, Dest.LIBROS)
 
 /** Secciones del menú. Si el servidor no tiene biblioteca de canales, TV no se enseña. */
-private fun principales(hayCanales: Boolean) = if (hayCanales) PRINCIPALES else PRINCIPALES - Dest.TV
+/** En la tele no se ofrece «Libros»: el lector es táctil y de cerca, a 3 metros no se lee. */
+private fun principales(hayCanales: Boolean, tele: Boolean = false) =
+    PRINCIPALES.filter { (it != Dest.TV || hayCanales) && (it != Dest.LIBROS || !tele) }
 
 /** Android TV, Google TV o Fire TV (se maneja con mando). */
 fun esTele(ctx: Context): Boolean {
@@ -308,19 +310,23 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
         CompositionLocalProvider(LocalCompact provides compact, LocalIsTv provides isTv) {
             // Mismo esquema en móvil, móvil desplegable, tableta y tele: barra de arriba con la
             // marca y la VPN, y menú abajo. Sin barras laterales negras comiendo pantalla.
-            Column(Modifier.fillMaxSize()) {
+            // En la tele: margen de seguridad (muchos televisores recortan un 3-5 % del borde
+            // de la imagen) y el menú de secciones ARRIBA, para no tener que bajar por todo
+            // el catálogo con el mando para cambiar de pestaña.
+            Column(if (isTv) Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 20.dp) else Modifier.fillMaxSize()) {
                 if (stack.isEmpty()) TopBar(
                     vpn,
                     onSearch = { go(Dest.BUSCAR) },
                     onListas = { go(Dest.LISTAS) },
                     onSettings = { go(Dest.AJUSTES) }
                 )
+                if (isTv && stack.isEmpty()) BottomBar(dest.takeIf { it in PRINCIPALES }, principales(hayCanales, true), onSelect = go)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     content()
                     // Los avisos del plugin van por encima de todo
                     AvisoEnPantalla()
                 }
-                BottomBar(dest.takeIf { it in PRINCIPALES }, principales(hayCanales), onSelect = go)
+                if (!isTv) BottomBar(dest.takeIf { it in PRINCIPALES }, principales(hayCanales), onSelect = go)
             }
         }
     }
@@ -387,7 +393,7 @@ private fun BottomBar(selected: Dest?, secciones: List<Dest>, onSelect: (Dest) -
         secciones.forEach { d ->
             val sel = d == selected
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onSelect(d) }.padding(vertical = 4.dp),
+                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).focoTv(RoundedCornerShape(12.dp)).clickable { onSelect(d) }.padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(

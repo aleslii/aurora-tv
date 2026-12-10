@@ -40,6 +40,26 @@ object Updater {
                 val a = assets.getJSONObject(i)
                 if (a.optString("name").endsWith(".apk")) apk = a.optString("browser_download_url")
             }
+            // Desde la v76 hay además una versión por procesador (más ligera), publicada
+            // aparte como «abi-vNN». Si existe la de este aparato se baja esa; si no, la
+            // universal de siempre.
+            runCatching {
+                val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull { it == "arm64-v8a" || it == "armeabi-v7a" }
+                if (abi != null) {
+                    val c2 = URL("https://api.github.com/repos/$repo/releases/tags/abi-v$code").openConnection() as HttpURLConnection
+                    c2.setRequestProperty("Accept", "application/vnd.github+json")
+                    c2.connectTimeout = 6000
+                    c2.readTimeout = 6000
+                    if (c2.responseCode == 200) {
+                        val l = JSONObject(c2.inputStream.bufferedReader().use { it.readText() }).optJSONArray("assets")
+                        if (l != null) for (i in 0 until l.length()) {
+                            val a = l.getJSONObject(i)
+                            if (a.optString("name").endsWith("$abi.apk")) apk = a.optString("browser_download_url")
+                        }
+                    }
+                    c2.disconnect()
+                }
+            }
             apk?.let { Update(code, j.optString("name", "v$code"), j.optString("body", ""), it) }
         }.getOrNull()
     }

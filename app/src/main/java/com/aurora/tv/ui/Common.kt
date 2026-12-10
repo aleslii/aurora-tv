@@ -304,3 +304,16 @@ fun Marca(grande: Boolean = false, color: Color = Color.White) {
         }
     }
 }
+
+
+/**
+ * El foco del mando a distancia, igual en toda la app: un borde blanco bien visible alrededor
+ * del botón enfocado. Va SIEMPRE justo antes de `.clickable`. Con el dedo no hay foco, así que
+ * en móvil y tableta no se nota.
+ */
+fun Modifier.focoTv(shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(10.dp)): Modifier =
+    androidx.compose.ui.composed {
+        var enfocado by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        this.onFocusChanged { enfocado = it.isFocused }
+            .then(if (enfocado) Modifier.border(2.5.dp, Color.White, shape) else Modifier)
+    }

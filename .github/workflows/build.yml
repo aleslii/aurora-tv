@@ -62,7 +62,10 @@ jobs:
             echo "::warning::Intento $intento fallido; se reintenta en 45 s."
             sleep 45
           done
-          cp app/build/outputs/apk/release/app-release.apk aura.apk
+          ls -la app/build/outputs/apk/release/
+          cp app/build/outputs/apk/release/app-universal-release.apk aura.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk aura-arm64-v8a.apk
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk aura-armeabi-v7a.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -78,3 +81,17 @@ jobs:
           body: ${{ github.event.head_commit.message }}
           files: aura.apk
           make_latest: true
+
+      # Las dos versiones por procesador van en una publicación APARTE: las apps ya instaladas
+      # buscan «el .apk» de la última versión y deben seguir encontrando solo la universal.
+      - name: Publicar versiones por procesador
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: abi-v${{ github.run_number }}
+          name: AURA 0.1.${{ github.run_number }} · por procesador
+          body: "arm64-v8a: móviles, tablets y teles modernas (64 bits). armeabi-v7a: Fire TV Stick y teles de 32 bits."
+          prerelease: true
+          make_latest: false
+          files: |
+            aura-arm64-v8a.apk
+            aura-armeabi-v7a.apk

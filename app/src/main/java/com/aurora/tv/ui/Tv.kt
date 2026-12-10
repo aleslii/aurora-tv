@@ -408,7 +408,7 @@ fun PantallaDeTv(
                                     )
                                 )
                                 .border(1.dp, JfBlue.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                                .clickable { desplegado = !desplegado }
+                                .focoTv().clickable { desplegado = !desplegado }
                                 .padding(horizontal = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -462,7 +462,7 @@ fun PantallaDeTv(
                                                 )
                                             else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
                                         )
-                                        .clickable { onCategoria(k.id); desplegado = false; elegido = null }
+                                        .focoTv().clickable { onCategoria(k.id); desplegado = false; elegido = null }
                                         .padding(horizontal = 8.dp, vertical = 7.dp)
                                 )
                             }
@@ -813,7 +813,7 @@ private fun OpcionDelPanel(texto: String, puesta: Boolean, onClick: () -> Unit) 
                     listOf(JfPurple.copy(alpha = 0.45f), JfBlue.copy(alpha = 0.25f))
                 ) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
             )
-            .clickable(onClick = onClick)
+            .focoTv().clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 7.dp)
     )
 }
@@ -881,7 +881,7 @@ private fun PastillaDeTv(
                 if (encendida) JfBlue.copy(alpha = 0.65f) else JfBlue.copy(alpha = 0.3f),
                 RoundedCornerShape(50)
             )
-            .clickable(onClick = onClick)
+            .focoTv().clickable(onClick = onClick)
             .padding(horizontal = if (texto.isNullOrBlank()) 8.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -906,7 +906,7 @@ private fun PastillaDeTv(
 private fun BotonDePlay(reproduciendo: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.height(32.dp).clip(RoundedCornerShape(50)).background(JfGradient)
-            .clickable(onClick = onClick)
+            .focoTv(RoundedCornerShape(50)).clickable(onClick = onClick)
             .padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -927,7 +927,7 @@ private fun RedondoDeEstrella(marcado: Boolean, onClick: () -> Unit) {
         Modifier.size(32.dp).clip(CircleShape)
             .then(if (marcado) Modifier.background(JfGradient) else Modifier.background(Color(0x14FFFFFF)))
             .border(1.dp, if (marcado) Color.Transparent else JfBlue.copy(alpha = 0.3f), CircleShape)
-            .clickable(onClick = onClick),
+            .focoTv(CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -960,7 +960,7 @@ private fun FilaDeFranja(
                 if (puesto) JfBlue.copy(alpha = 0.55f) else Color.Transparent,
                 RoundedCornerShape(9.dp)
             )
-            .clickable(onClick = onElegir)
+            .focoTv().clickable(onClick = onElegir)
             .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -990,7 +990,7 @@ private fun FilaDeFranja(
             Modifier.size(22.dp).clip(CircleShape)
                 .background(JfBlue.copy(alpha = 0.16f))
                 .border(1.dp, JfBlue.copy(alpha = 0.45f), CircleShape)
-                .clickable(onClick = onVer),
+                .focoTv(CircleShape).clickable(onClick = onVer),
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Rounded.PlayArrow, "Ver", tint = JfBlue, modifier = Modifier.size(13.dp))
@@ -1008,7 +1008,7 @@ private fun BotonPantallaCompleta(onClick: () -> Unit) {
             .clip(CircleShape)
             .background(JfGradient)
             .border(1.dp, Color(0x66FFFFFF), CircleShape)
-            .clickable(onClick = onClick),
+            .focoTv(CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(Icons.Rounded.Fullscreen, "Pantalla completa", tint = Color.White, modifier = Modifier.size(20.dp))
@@ -1131,7 +1131,7 @@ private fun PantallaCompleta(
                             .shadow(8.dp, CircleShape, ambientColor = JfBlue, spotColor = JfPurple)
                             .clip(CircleShape).background(JfGradient)
                             .border(1.dp, Color(0x66FFFFFF), CircleShape)
-                            .clickable(onClick = onCerrar),
+                            .focoTv(CircleShape).clickable(onClick = onCerrar),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Rounded.FullscreenExit, "Salir de pantalla completa", tint = Color.White, modifier = Modifier.size(22.dp))
@@ -1160,13 +1160,13 @@ private fun PantallaCompleta(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(
                             Modifier.size(36.dp).clip(CircleShape).background(Color(0x66000000))
-                                .border(1.dp, JfBlue.copy(alpha = 0.5f), CircleShape).clickable(onClick = onAnterior),
+                                .border(1.dp, JfBlue.copy(alpha = 0.5f), CircleShape).focoTv(CircleShape).clickable(onClick = onAnterior),
                             contentAlignment = Alignment.Center
                         ) { Icon(Icons.Rounded.SkipPrevious, "Canal anterior", tint = Color.White, modifier = Modifier.size(21.dp)) }
                         Box(
                             Modifier.size(46.dp)
                                 .shadow(10.dp, CircleShape, ambientColor = JfBlue, spotColor = JfPurple)
-                                .clip(CircleShape).background(JfGradient).clickable(onClick = onAlternar),
+                                .clip(CircleShape).background(JfGradient).focoTv(CircleShape).clickable(onClick = onAlternar),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -1176,7 +1176,7 @@ private fun PantallaCompleta(
                         }
                         Box(
                             Modifier.size(36.dp).clip(CircleShape).background(Color(0x66000000))
-                                .border(1.dp, JfBlue.copy(alpha = 0.5f), CircleShape).clickable(onClick = onSiguiente),
+                                .border(1.dp, JfBlue.copy(alpha = 0.5f), CircleShape).focoTv(CircleShape).clickable(onClick = onSiguiente),
                             contentAlignment = Alignment.Center
                         ) { Icon(Icons.Rounded.SkipNext, "Canal siguiente", tint = Color.White, modifier = Modifier.size(21.dp)) }
                     }

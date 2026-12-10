@@ -400,7 +400,7 @@ private fun ChipDeTv(
                 if (abierta) JfBlue.copy(alpha = 0.65f) else JfBlue.copy(alpha = 0.3f),
                 RoundedCornerShape(50)
             )
-            .clickable(onClick = onClick)
+            .focoTv().clickable(onClick = onClick)
             .padding(start = 10.dp, end = if (despliega) 7.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -427,7 +427,7 @@ private fun BotonDeEstrella(marcado: Boolean, onClick: () -> Unit) {
         Modifier.size(34.dp).clip(CircleShape)
             .then(if (marcado) Modifier.background(JfGradient) else Modifier.background(Color(0x14FFFFFF)))
             .border(1.dp, if (marcado) Color.Transparent else JfBlue.copy(alpha = 0.3f), CircleShape)
-            .clickable(onClick = onClick),
+            .focoTv(CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -573,7 +573,7 @@ private fun Redondo(
                         CircleShape
                     )
                 )
-                .clickable(onClick = onClick),
+                .focoTv().clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -612,7 +612,7 @@ private fun Pastilla(
                 },
                 RoundedCornerShape(50)
             )
-            .clickable(onClick = onClick)
+            .focoTv().clickable(onClick = onClick)
             .padding(start = 9.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -639,7 +639,7 @@ private fun IconoSuelto(
     onClick: () -> Unit
 ) {
     Box(
-        Modifier.size(31.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick),
+        Modifier.size(31.dp).clip(RoundedCornerShape(10.dp)).focoTv(RoundedCornerShape(10.dp)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(icono, descripcion, tint = Color(0xE6FFFFFF), modifier = Modifier.size(18.dp))
@@ -702,7 +702,7 @@ private fun FilaDeCanal(api: JellyfinApi, c: Item, puesto: Boolean, onClick: () 
                 if (puesto) Color(0x8000A4DC) else Color.Transparent,
                 RoundedCornerShape(10.dp)
             )
-            .clickable(onClick = onClick)
+            .focoTv().clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -993,7 +993,7 @@ private fun FilaDeOpcion(o: Opcion, onClick: () -> Unit) {
                     Brush.horizontalGradient(listOf(JfPurple.copy(alpha = 0.35f), JfBlue.copy(alpha = 0.35f)))
                 ) else Modifier
             )
-            .clickable(onClick = onClick)
+            .focoTv().clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
