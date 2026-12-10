@@ -507,26 +507,6 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
                     color = Color(0xCCFFFFFF), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp
                 )
 
-                // El código propio de AURA solo mientras el plugin no lleve las riendas. En cuanto
-                // el proveedor activa la entrada por código, los códigos los da él y este sobra.
-                if (!porCodigo) {
-                    Spacer(Modifier.height(24.dp))
-                    Box(
-                        Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0x59000000)).padding(14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CodigoQr(prefs.deviceCode, 124.dp)
-                            Spacer(Modifier.height(10.dp))
-                            Text("CÓDIGO DE ESTE APARATO", color = Color(0xB3FFFFFF), fontSize = 10.sp, letterSpacing = 2.sp)
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                prefs.deviceCode,
-                                color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp
-                            )
-                        }
-                    }
-                }
             }
         }
     }
@@ -555,9 +535,9 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
             // quitado el usuario y la contraseña. Cada usuario tiene UN código, el mismo
             // para todos sus aparatos.
             if (conClave) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SelectChip("Con código", modoCodigo, { modoCodigo = true })
-                    SelectChip("Usuario y contraseña", !modoCodigo, { modoCodigo = false })
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) { SelectChip("Código", modoCodigo, { modoCodigo = true }) }
+                    Box(Modifier.weight(1f)) { SelectChip("Usuario", !modoCodigo, { modoCodigo = false }) }
                 }
                 Spacer(Modifier.height(14.dp))
             }
@@ -609,7 +589,7 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().background(JfBg)) {
         if (maxWidth < 600.dp) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                brand(Modifier.fillMaxWidth().height(if (porCodigo) 250.dp else 430.dp))
+                brand(Modifier.fillMaxWidth().height(300.dp))
                 form(Modifier.fillMaxWidth())
             }
         } else {
@@ -1540,17 +1520,50 @@ fun SettingsTab(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: ()
     var subsSiempre by remember { mutableStateOf(prefs.subsSiempre) }
     var views by remember { mutableStateOf<List<Item>>(emptyList()) }
     var codigo by remember { mutableStateOf(prefs.entradaPorCodigo) }
+    /** El código de ESTE usuario, el mismo en todos sus aparatos. Lo da el plugin. */
+    var miCodigo by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         views = runCatching { api.views() }.getOrDefault(emptyList())
         api.pluginConfig()?.let { c ->
             codigo = c.optBoolean("codigo", prefs.entradaPorCodigo)
             prefs.entradaPorCodigo = codigo
             prefs.usuarioYClave = c.optBoolean("usuarioYClave", true)
+            miCodigo = agrupaCodigo(c.optString("miCodigo", ""))
         }
     }
     val card = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(JfSurface).padding(18.dp)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Ajustes", color = JfText, fontSize = 26.sp, fontWeight = FontWeight.Black)
+
+        // TU código, el mismo para todos tus aparatos. Lo da el servidor, que es el único
+        // que sabe quién eres: la app, antes de entrar, no puede saberlo.
+        Column(card) {
+            Text("Tu código de entrada", color = JfText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            if (miCodigo.isBlank()) {
+                Text(
+                    "Tu proveedor todavía no ha activado los códigos. Cuando lo haga, aquí saldrá el " +
+                        "tuyo y te servirá para entrar en todos tus aparatos.",
+                    color = JfMuted, fontSize = 14.sp, lineHeight = 19.sp
+                )
+            } else {
+                Text(
+                    "El mismo para todos tus aparatos. Escríbelo al entrar, o enseña el QR.",
+                    color = JfMuted, fontSize = 14.sp, lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White).padding(6.dp)) {
+                        CodigoQr(miCodigo, 104.dp)
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    Text(
+                        miCodigo,
+                        color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp
+                    )
+                }
+            }
+        }
 
         // Para poder comprobar de un vistazo si los avisos del servidor van a llegar
         Column(card) {
