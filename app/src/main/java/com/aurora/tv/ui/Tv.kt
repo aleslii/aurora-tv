@@ -155,6 +155,9 @@ fun PantallaDeTv(
     var problema by remember { mutableStateOf("") }
 
     fun pon(url: String) {
+        // UNA sola conexión al panel: lo anterior se cierra antes de abrir lo nuevo
+        reproductor.stop()
+        reproductor.clearMediaItems()
         reproductor.setMediaItem(Motor.item(url, true))
         reproductor.prepare()
         reproductor.playWhenReady = true
@@ -186,6 +189,19 @@ fun PantallaDeTv(
                 // llevar, se corta el HLS y se pasa a TS en el acto
             }.onFailure { problema = it.message ?: "No se ha podido abrir el canal" }
         }
+    }
+
+    // Si la app pasa a segundo plano se suelta la conexión del panel (no se queda ocupada)
+    val ciclo = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(ciclo) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+            if (ev == androidx.lifecycle.Lifecycle.Event.ON_STOP && enMarcha) {
+                reproductor.stop(); reproductor.clearMediaItems()
+                enMarcha = false; reproduciendo = false
+            }
+        }
+        ciclo.lifecycle.addObserver(o)
+        onDispose { ciclo.lifecycle.removeObserver(o) }
     }
 
     DisposableEffect(Unit) {

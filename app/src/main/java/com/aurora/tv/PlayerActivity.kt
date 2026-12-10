@@ -1287,9 +1287,26 @@ class PlayerActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    private var soltadoEnSegundoPlano = false
+
     override fun onStop() {
         super.onStop()
-        player?.pause()
+        val p = player ?: return
+        if (live) {
+            // En directo «pausa» deja la conexión del panel abierta y ocupada: se suelta del todo
+            vigilante?.cancel()
+            p.stop()
+            soltadoEnSegundoPlano = true
+        } else p.pause()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (soltadoEnSegundoPlano) {
+            soltadoEnSegundoPlano = false
+            intentos.getOrNull(intento)?.let { poner(it); player?.playWhenReady = true }
+            arrancaVigilante()
+        }
     }
 
     override fun onDestroy() {
