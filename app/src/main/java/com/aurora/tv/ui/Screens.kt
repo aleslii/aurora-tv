@@ -1046,21 +1046,18 @@ private fun TvCategories(api: JellyfinApi, lib: Item, onOpen: (Item) -> Unit) {
         error.isNotBlank() -> Message(error, Bad)
         c == null -> Loading()
         c.isEmpty() -> grid()
-        else -> Column(Modifier.fillMaxSize()) {
-            // Las categorías, en horizontal arriba, en cualquier pantalla
-            val estadoCats = remember(lib.id) { LazyListState(Memoria.scroll["cats:" + lib.id] ?: 0, 0) }
-            DisposableEffect(lib.id) { onDispose { Memoria.scroll["cats:" + lib.id] = estadoCats.firstVisibleItemIndex } }
-            LazyRow(
-                state = estadoCats,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(c, key = { it.id }) { k ->
-                    SelectChip(k.name, k.id == cat?.id, { catId = k.id; Memoria.categoriaTv[lib.id] = k.id })
-                }
-            }
-            grid()
-        }
+        // TV tiene su propia estética: columna de categorías a la izquierda y los canales en
+        // filas con su número y su logo. La navegación por Categorías se queda como estaba.
+        else -> PantallaDeTv(
+            api = api,
+            categorias = c,
+            categoriaId = cat?.id,
+            canales = channels,
+            onCategoria = { id -> catId = id; Memoria.categoriaTv[lib.id] = id },
+            onCanal = onOpen,
+            cargando = { Loading() },
+            especial = channels?.takeIf { esTeclado(it) }?.let { l -> { Teclado(l, "") { i -> onOpen(i) } } }
+        )
     }
 }
 

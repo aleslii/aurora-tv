@@ -517,7 +517,7 @@ private fun FilaDeCanal(api: JellyfinApi, c: Item, puesto: Boolean, onClick: () 
 
 /** El logo del canal en su chapita, y si no hay logo, sus iniciales. */
 @Composable
-private fun ChipDeLogo(api: JellyfinApi, c: Item, ancho: androidx.compose.ui.unit.Dp, alto: androidx.compose.ui.unit.Dp) {
+fun ChipDeLogo(api: JellyfinApi, c: Item, ancho: androidx.compose.ui.unit.Dp, alto: androidx.compose.ui.unit.Dp) {
     val logo = api.imageUrl(c.id, c.imageTag, height = 96)
     Box(
         Modifier.size(ancho, alto).clip(RoundedCornerShape(6.dp)).background(Color(0x1FFFFFFF)),
