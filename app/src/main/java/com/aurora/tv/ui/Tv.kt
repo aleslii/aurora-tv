@@ -1,5 +1,6 @@
 package com.aurora.tv.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -206,6 +207,23 @@ fun PantallaDeTv(
         }
         reproductor.addListener(oido)
         onDispose { reproductor.removeListener(oido); reproductor.release() }
+    }
+
+    // «Atrás» dentro de TV: primero cierra el panel o el desplegable y después PARA el canal,
+    // pero se queda en la categoría para elegir otro. Sin esto, con el reproductor dentro de la
+    // pestaña, «atrás» sacaba de TV y mandaba a Inicio.
+    BackHandler(enabled = enMarcha || panel.isNotBlank() || desplegado) {
+        when {
+            panel.isNotBlank() -> panel = ""
+            desplegado -> desplegado = false
+            else -> {
+                reproductor.stop()
+                reproductor.clearMediaItems()
+                enMarcha = false
+                reproduciendo = false
+                problema = ""
+            }
+        }
     }
 
     val categoria = categorias.firstOrNull { it.id == categoriaId }
