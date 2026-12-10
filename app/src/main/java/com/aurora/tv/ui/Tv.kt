@@ -5,7 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,11 +20,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -56,8 +65,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import com.aurora.tv.Item
 import com.aurora.tv.JellyfinApi
+import com.aurora.tv.Motor
+import com.aurora.tv.Stream
 import kotlinx.coroutines.launch
 
 /**
@@ -68,6 +91,7 @@ import kotlinx.coroutines.launch
  * nombre, y la botonera del reproductor. A la derecha, una franja estrecha con el buscador
  * arriba, el desplegable de categorías justo debajo y los canales en filas pequeñas.
  */
+@OptIn(UnstableApi::class)
 @Composable
 fun PantallaDeTv(
     api: JellyfinApi,
@@ -84,7 +108,67 @@ fun PantallaDeTv(
     var elegido by remember(categoriaId) { mutableStateOf<Item?>(null) }
     var favorito by remember(elegido?.id) { mutableStateOf(elegido?.favorite ?: false) }
     var franjaVisible by remember { mutableStateOf(true) }
+    var panel by remember { mutableStateOf("") }
     val tareas = rememberCoroutineScope()
+    val ctx = LocalContext.current
+
+    // ---- el reproductor que vive DENTRO de la pestaña, para no saltar a otra pantalla
+    val reproductor = remember {
+        ExoPlayer.Builder(ctx, Motor.renderizadores(ctx))
+            .setLoadControl(Motor.loadControl(true))
+            .setMediaSourceFactory(Motor.fabricaDeFuentes(true))
+            .build()
+    }
+    var direcciones by remember { mutableStateOf<List<String>>(emptyList()) }
+    var intento by remember { mutableIntStateOf(0) }
+    var enMarcha by remember { mutableStateOf(false) }
+    var reproduciendo by remember { mutableStateOf(false) }
+    var pistas by remember { mutableStateOf(0) }
+    var problema by remember { mutableStateOf("") }
+
+    fun pon(url: String) {
+        reproductor.setMediaItem(Motor.item(url, true))
+        reproductor.prepare()
+        reproductor.playWhenReady = true
+        enMarcha = true
+        problema = ""
+    }
+
+    fun arranca(c: Item?) {
+        val canal = c ?: return
+        problema = ""
+        tareas.launch {
+            runCatching {
+                val ms = api.playbackInfo(canal.id)
+                val suyo = ms.path?.takeIf {
+                    (ms.protocol ?: "").equals("Http", true) && it.startsWith("http")
+                }
+                val base = suyo ?: api.directStreamUrl(canal.id, ms)
+                direcciones = Stream.intentos(base)
+                intento = 0
+                pon(direcciones.firstOrNull() ?: base)
+            }.onFailure { problema = it.message ?: "No se ha podido abrir el canal" }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        val oido = object : Player.Listener {
+            override fun onIsPlayingChanged(va: Boolean) { reproduciendo = va }
+            override fun onTracksChanged(t: androidx.media3.common.Tracks) { pistas++ }
+            override fun onPlayerError(e: PlaybackException) {
+                // Si el HLS no entra, se prueba con el TS, igual que hace el reproductor grande
+                if (intento + 1 < direcciones.size) {
+                    intento += 1
+                    pon(direcciones[intento])
+                } else {
+                    problema = "Este canal no responde"
+                    enMarcha = false
+                }
+            }
+        }
+        reproductor.addListener(oido)
+        onDispose { reproductor.removeListener(oido); reproductor.release() }
+    }
 
     val categoria = categorias.firstOrNull { it.id == categoriaId }
     val filtrados = remember(canales, busca) {
@@ -93,6 +177,8 @@ fun PantallaDeTv(
     }
     // Si no has tocado nada todavía, el visor enseña el primero de la categoría
     LaunchedEffect(filtrados) { if (elegido == null) elegido = filtrados.firstOrNull() }
+    // Cambiar de canal con el visor encendido zapea de verdad, sin tocar nada más
+    LaunchedEffect(elegido?.id) { if (enMarcha) arranca(elegido) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val anchoFranja = if (maxWidth < 620.dp) (maxWidth * 0.42f).coerceAtMost(190.dp) else 240.dp
@@ -105,26 +191,66 @@ fun PantallaDeTv(
                     when {
                         especial != null -> especial()
                         canales == null -> cargando()
-                        else -> VisorDeCanal(api, elegido) { elegido?.let(onCanal) }
+                        else -> VisorDeCanal(api, elegido, reproductor, enMarcha, problema)
+                    }
+                    // Los paneles de audio, subtítulos e información salen sobre el visor
+                    if (panel.isNotBlank()) {
+                        PanelDelVisor(
+                            panel = panel,
+                            reproductor = reproductor,
+                            marca = pistas,
+                            contenedor = Stream.formato(direcciones.getOrNull(intento) ?: ""),
+                            onCerrar = { panel = "" }
+                        )
                     }
                 }
 
                 if (especial == null) {
-                    CartelDeTv(api, elegido)
-                    Spacer(Modifier.height(9.dp))
+                    CartelDeTv(api, elegido, reproduciendo)
+                    Spacer(Modifier.height(8.dp))
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        PastillaDeTv(Icons.Rounded.PlayArrow, "Ver") { elegido?.let(onCanal) }
-                        PastillaDeTv(Icons.Rounded.FormatListBulleted, "Guía", encendida = franjaVisible) {
+                        // Reproducir: enciende el canal AQUÍ MISMO, sin cambiar de pantalla
+                        BotonDePlay(reproduciendo) {
+                            when {
+                                !enMarcha -> arranca(elegido)
+                                reproduciendo -> reproductor.pause()
+                                else -> reproductor.play()
+                            }
+                        }
+                        PastillaDeTv(Icons.Rounded.Subtitles, null, encendida = panel == "subs") {
+                            panel = if (panel == "subs") "" else "subs"
+                        }
+                        PastillaDeTv(Icons.Rounded.MusicNote, null, encendida = panel == "audio") {
+                            panel = if (panel == "audio") "" else "audio"
+                        }
+                        PastillaDeTv(
+                            Icons.Rounded.SwapHoriz,
+                            Stream.formato(direcciones.getOrNull(intento) ?: "").ifBlank { "HLS | TS" }
+                        ) {
+                            if (direcciones.size > 1) {
+                                intento = (intento + 1) % direcciones.size
+                                pon(direcciones[intento])
+                            }
+                        }
+                        PastillaDeTv(Icons.Rounded.Info, null, encendida = panel == "datos") {
+                            panel = if (panel == "datos") "" else "datos"
+                        }
+                        PastillaDeTv(Icons.Rounded.FormatListBulleted, null, encendida = franjaVisible) {
                             franjaVisible = !franjaVisible
                         }
                         RedondoDeEstrella(favorito) {
                             val c = elegido ?: return@RedondoDeEstrella
                             favorito = !favorito
                             tareas.launch { runCatching { api.marcarFavorito(c.id, favorito) } }
+                        }
+                        // Pantalla completa: se lleva el canal al reproductor grande
+                        PastillaDeTv(Icons.Rounded.Fullscreen, null) {
+                            reproductor.pause()
+                            elegido?.let(onCanal)
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -239,7 +365,7 @@ fun PantallaDeTv(
                                         c = c,
                                         puesto = c.id == elegido?.id,
                                         onElegir = { elegido = c; favorito = c.favorite },
-                                        onVer = { onCanal(c) }
+                                        onVer = { elegido = c; favorito = c.favorite; arranca(c) }
                                     )
                                 }
                             }
@@ -251,21 +377,41 @@ fun PantallaDeTv(
     }
 }
 
-/** El visor: el canal elegido en grande, centrado y con el marco de escuadras. */
+/**
+ * El visor. Apagado enseña el canal elegido con su logo; encendido, la imagen de verdad, que
+ * se reproduce aquí dentro sin cambiar de pantalla. El marco de escuadras se queda siempre.
+ */
+@OptIn(UnstableApi::class)
 @Composable
-private fun VisorDeCanal(api: JellyfinApi, c: Item?, onVer: () -> Unit) {
+private fun VisorDeCanal(
+    api: JellyfinApi,
+    c: Item?,
+    reproductor: ExoPlayer,
+    enMarcha: Boolean,
+    problema: String
+) {
     Box(
         Modifier.fillMaxWidth().fillMaxHeight()
             .padding(4.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(
-                Brush.verticalGradient(listOf(Color(0xFF14101E), Color(0xFF071017)))
-            )
-            .clickable(onClick = onVer),
+                if (enMarcha) Brush.verticalGradient(listOf(Color.Black, Color.Black))
+                else Brush.verticalGradient(listOf(Color(0xFF14101E), Color(0xFF071017)))
+            ),
         contentAlignment = Alignment.Center
     ) {
-        MarcoConEscuadras()
-        if (c == null) {
+        if (enMarcha) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = reproductor
+                        useController = false
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (c == null) {
             Text("Elige un canal en la lista", color = JfMuted, fontSize = 12.sp)
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -281,16 +427,131 @@ private fun VisorDeCanal(api: JellyfinApi, c: Item?, onVer: () -> Unit) {
                     Spacer(Modifier.height(3.dp))
                     Text(it, color = JfMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(Modifier.height(16.dp))
-                Box(
-                    Modifier.size(54.dp).clip(CircleShape).background(JfGradient)
-                        .clickable(onClick = onVer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, "Ver", tint = Color.White, modifier = Modifier.size(28.dp))
+            }
+        }
+
+        if (problema.isNotBlank()) {
+            Text(
+                problema,
+                color = Color.White, fontSize = 12.sp,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(14.dp)
+                    .clip(RoundedCornerShape(10.dp)).background(Color(0xCC7F1D1D))
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            )
+        }
+
+        MarcoConEscuadras()
+    }
+}
+
+/**
+ * El panel de audio, subtítulos o información, flotando sobre el visor. Lee las pistas del
+ * propio reproductor, así que enseña lo que de verdad está entrando.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+private fun PanelDelVisor(
+    panel: String,
+    reproductor: ExoPlayer,
+    marca: Int,
+    contenedor: String,
+    onCerrar: () -> Unit
+) {
+    val titulo = when (panel) {
+        "audio" -> "PISTA DE AUDIO"
+        "subs" -> "SUBTÍTULOS"
+        else -> "INFORMACIÓN"
+    }
+    Box(Modifier.fillMaxSize().clickable(onClick = onCerrar), contentAlignment = Alignment.BottomStart) {
+        Column(
+            Modifier.padding(start = 14.dp, bottom = 14.dp, end = 14.dp)
+                .width(248.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(Color(0xEB0E1017))
+                .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(13.dp))
+                .padding(11.dp)
+        ) {
+            Text(
+                titulo, color = JfMuted, fontSize = 10.sp,
+                fontWeight = FontWeight.Black, letterSpacing = 1.2.sp
+            )
+            Spacer(Modifier.height(7.dp))
+
+            @Suppress("UNUSED_EXPRESSION") marca  // al cambiar las pistas, se vuelve a pintar
+            val grupos = reproductor.currentTracks.groups
+
+            if (panel == "datos") {
+                val v: Format? = reproductor.videoFormat
+                val a: Format? = reproductor.audioFormat
+                FilaDeDato("Contenedor", contenedor.ifBlank { "—" })
+                FilaDeDato("Vídeo", Motor.nombreCodec(v))
+                FilaDeDato("Imagen", Motor.resolucion(v))
+                FilaDeDato("Audio", Motor.nombreCodec(a))
+                FilaDeDato("Canales", Motor.canales(a?.channelCount ?: Format.NO_VALUE))
+            } else {
+                val tipo = if (panel == "audio") C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT
+                val suyos = grupos.filter { it.type == tipo }
+                if (panel == "subs") {
+                    OpcionDelPanel("Sin subtítulos", suyos.none { g -> (0 until g.length).any { g.isTrackSelected(it) } }) {
+                        reproductor.trackSelectionParameters = reproductor.trackSelectionParameters
+                            .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                        onCerrar()
+                    }
+                }
+                if (suyos.isEmpty()) {
+                    Text("No hay más pistas", color = JfMuted, fontSize = 11.5.sp, modifier = Modifier.padding(6.dp))
+                } else {
+                    suyos.forEach { g ->
+                        for (i in 0 until g.length) {
+                            val f = g.getTrackFormat(i)
+                            val nombre = listOfNotNull(
+                                Motor.idioma(f).ifBlank { null },
+                                Motor.codecCorto(f).ifBlank { null }
+                            ).joinToString(" · ").ifBlank { "Pista ${i + 1}" }
+                            OpcionDelPanel(nombre, g.isTrackSelected(i)) {
+                                reproductor.trackSelectionParameters = reproductor.trackSelectionParameters
+                                    .buildUpon()
+                                    .setTrackTypeDisabled(tipo, false)
+                                    .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                                    .build()
+                                onCerrar()
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OpcionDelPanel(texto: String, puesta: Boolean, onClick: () -> Unit) {
+    Text(
+        texto,
+        color = if (puesta) Color.White else Color(0xCCFFFFFF),
+        fontSize = 11.5.sp, fontWeight = if (puesta) FontWeight.Bold else FontWeight.Normal,
+        maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                if (puesta) Brush.horizontalGradient(
+                    listOf(JfPurple.copy(alpha = 0.45f), JfBlue.copy(alpha = 0.25f))
+                ) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 7.dp)
+    )
+}
+
+@Composable
+private fun FilaDeDato(que: String, valor: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp, horizontal = 3.dp)) {
+        Text(que, color = JfMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            valor, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.End, modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -322,9 +583,19 @@ private fun MarcoConEscuadras() {
 
 /** El cartel de debajo del visor: número en degradado, logo y nombre. */
 @Composable
-private fun CartelDeTv(api: JellyfinApi, c: Item?) {
+private fun CartelDeTv(api: JellyfinApi, c: Item?, enDirecto: Boolean) {
     if (c == null) return
     val num = numeroDeCanal(c.name)
+    // La línea del degradado, como en el reproductor
+    Box(
+        Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp).clip(CircleShape)
+            .background(Color(0x24FFFFFF))
+    ) {
+        Box(
+            Modifier.fillMaxWidth(if (enDirecto) 1f else 0.25f).fillMaxHeight()
+                .clip(CircleShape).background(JfGradient)
+        )
+    }
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (num.isNotBlank()) {
             Text(num, style = TextStyle(brush = JfGradient, fontSize = 24.sp, fontWeight = FontWeight.Black))
@@ -349,7 +620,7 @@ private fun CartelDeTv(api: JellyfinApi, c: Item?) {
 @Composable
 private fun PastillaDeTv(
     icono: androidx.compose.ui.graphics.vector.ImageVector,
-    texto: String,
+    texto: String?,
     encendida: Boolean = false,
     onClick: () -> Unit
 ) {
@@ -362,15 +633,40 @@ private fun PastillaDeTv(
                 RoundedCornerShape(50)
             )
             .clickable(onClick = onClick)
-            .padding(start = 11.dp, end = 13.dp),
+            .padding(horizontal = if (texto.isNullOrBlank()) 11.dp else 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Icon(icono, texto, tint = if (encendida) JfBlue else Color.White, modifier = Modifier.size(15.dp))
-        Text(
-            texto,
-            color = if (encendida) JfBlue else Color(0xFFEAEFF6),
-            fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1
+        Icon(
+            icono, texto ?: "",
+            tint = if (encendida) JfBlue else Color.White,
+            modifier = Modifier.size(if (texto.isNullOrBlank()) 17.dp else 15.dp)
+        )
+        if (!texto.isNullOrBlank()) {
+            Text(
+                texto,
+                color = if (encendida) JfBlue else Color(0xFFEAEFF6),
+                fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1
+            )
+        }
+    }
+}
+
+/** El botón de reproducir: el único en degradado, como en la maqueta. */
+@Composable
+private fun BotonDePlay(reproduciendo: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.height(34.dp).clip(RoundedCornerShape(50)).background(JfGradient)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Icon(Icons.Rounded.PlayArrow, "Reproducir", tint = Color.White, modifier = Modifier.size(19.dp))
+        Icon(
+            Icons.Rounded.Pause, "Pausa",
+            tint = if (reproduciendo) Color.White else Color(0x80FFFFFF),
+            modifier = Modifier.size(17.dp)
         )
     }
 }
