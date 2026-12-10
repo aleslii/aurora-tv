@@ -238,7 +238,12 @@ class PlayerActivity : ComponentActivity() {
                         lista = { ui { copy(listaVisible = !listaVisible) }; muestraMandos() }
                     )
                     if (live) MandosDeDirecto(api, ui.value, acciones) else MandosDeCine(ui.value, acciones)
-                    PanelFlotante(ui.value, onElige = { elige(it) }, onCerrar = { ui { copy(panel = "") } })
+                    PanelFlotante(
+                        ui.value,
+                        onElige = { elige(it) },
+                        onCerrar = { ui { copy(panel = "") } },
+                        aLaIzquierda = live
+                    )
                 }
             }
         }
