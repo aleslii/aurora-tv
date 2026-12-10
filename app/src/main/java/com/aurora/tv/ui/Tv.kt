@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.horizontalScroll
@@ -183,9 +184,10 @@ fun PantallaDeTv(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val anchoFranja = if (maxWidth < 620.dp) (maxWidth * 0.42f).coerceAtMost(190.dp) else 240.dp
 
-        Row(Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, bottom = 6.dp)) {
+        Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().weight(1f).padding(start = 10.dp, end = 10.dp)) {
 
-            // ------------------------------------------------- el visor y su botonera, a la izquierda
+            // --------------------------------- el visor, centrado en el hueco que deja la franja
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when {
@@ -205,76 +207,6 @@ fun PantallaDeTv(
                     }
                 }
 
-                if (especial == null) {
-                    CartelDeTv(api, elegido, reproduciendo)
-                    Spacer(Modifier.height(8.dp))
-                    // En vertical los botones no caben de un tirón: van en dos filas, y así
-                    // la pantalla completa no se queda nunca fuera de la vista.
-                    val botones: List<@Composable () -> Unit> = listOf(
-                        {
-                            BotonDePlay(reproduciendo) {
-                                when {
-                                    !enMarcha -> arranca(elegido)
-                                    reproduciendo -> reproductor.pause()
-                                    else -> reproductor.play()
-                                }
-                            }
-                        },
-                        {
-                            PastillaDeTv(Icons.Rounded.Subtitles, null, encendida = panel == "subs") {
-                                panel = if (panel == "subs") "" else "subs"
-                            }
-                        },
-                        {
-                            PastillaDeTv(Icons.Rounded.MusicNote, null, encendida = panel == "audio") {
-                                panel = if (panel == "audio") "" else "audio"
-                            }
-                        },
-                        {
-                            PastillaDeTv(
-                                Icons.Rounded.SwapHoriz,
-                                Stream.formato(direcciones.getOrNull(intento) ?: "").ifBlank { "HLS | TS" }
-                            ) {
-                                if (direcciones.size > 1) {
-                                    intento = (intento + 1) % direcciones.size
-                                    pon(direcciones[intento])
-                                }
-                            }
-                        },
-                        {
-                            PastillaDeTv(Icons.Rounded.Info, null, encendida = panel == "datos") {
-                                panel = if (panel == "datos") "" else "datos"
-                            }
-                        },
-                        {
-                            PastillaDeTv(Icons.Rounded.FormatListBulleted, null, encendida = franjaVisible) {
-                                franjaVisible = !franjaVisible
-                            }
-                        },
-                        {
-                            RedondoDeEstrella(favorito) {
-                                val c = elegido ?: return@RedondoDeEstrella
-                                favorito = !favorito
-                                tareas.launch { runCatching { api.marcarFavorito(c.id, favorito) } }
-                            }
-                        },
-                        {
-                            PastillaDeTv(Icons.Rounded.Fullscreen, null) {
-                                reproductor.pause()
-                                elegido?.let(onCanal)
-                            }
-                        }
-                    )
-                    val porFila = if (franjaVisible) 4 else botones.size
-                    botones.chunked(porFila).forEach { fila ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 7.dp),
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) { fila.forEach { it() } }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                }
             }
 
             if (franjaVisible && especial == null) {
@@ -393,6 +325,83 @@ fun PantallaDeTv(
                     }
                 }
             }
+
+        // ------------------- LA BARRA DEL REPRODUCTOR, a lo ancho de toda la pantalla
+        if (especial == null) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF2080910))))
+                    .padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 8.dp)
+            ) {
+            CartelDeTv(api, elegido, reproduciendo)
+            Spacer(Modifier.height(8.dp))
+            // En vertical los botones no caben de un tirón: van en dos filas, y así
+            // la pantalla completa no se queda nunca fuera de la vista.
+            val botones: List<@Composable () -> Unit> = listOf(
+                {
+                    BotonDePlay(reproduciendo) {
+                        when {
+                            !enMarcha -> arranca(elegido)
+                            reproduciendo -> reproductor.pause()
+                            else -> reproductor.play()
+                        }
+                    }
+                },
+                {
+                    PastillaDeTv(Icons.Rounded.Subtitles, null, encendida = panel == "subs") {
+                        panel = if (panel == "subs") "" else "subs"
+                    }
+                },
+                {
+                    PastillaDeTv(Icons.Rounded.MusicNote, null, encendida = panel == "audio") {
+                        panel = if (panel == "audio") "" else "audio"
+                    }
+                },
+                {
+                    PastillaDeTv(
+                        Icons.Rounded.SwapHoriz,
+                        Stream.formato(direcciones.getOrNull(intento) ?: "").ifBlank { "HLS | TS" }
+                    ) {
+                        if (direcciones.size > 1) {
+                            intento = (intento + 1) % direcciones.size
+                            pon(direcciones[intento])
+                        }
+                    }
+                },
+                {
+                    PastillaDeTv(Icons.Rounded.Info, null, encendida = panel == "datos") {
+                        panel = if (panel == "datos") "" else "datos"
+                    }
+                },
+                {
+                    PastillaDeTv(Icons.Rounded.FormatListBulleted, null, encendida = franjaVisible) {
+                        franjaVisible = !franjaVisible
+                    }
+                },
+                {
+                    RedondoDeEstrella(favorito) {
+                        val c = elegido ?: return@RedondoDeEstrella
+                        favorito = !favorito
+                        tareas.launch { runCatching { api.marcarFavorito(c.id, favorito) } }
+                    }
+                },
+                {
+                    PastillaDeTv(Icons.Rounded.Fullscreen, null) {
+                        reproductor.pause()
+                        elegido?.let(onCanal)
+                    }
+                }
+            )
+            val porFila = if (maxWidth < 430.dp) 4 else botones.size
+            botones.chunked(porFila).forEach { fila ->
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) { fila.forEach { it() } }
+            }
+            }
+        }
         }
     }
 }
@@ -410,8 +419,12 @@ private fun VisorDeCanal(
     enMarcha: Boolean,
     problema: String
 ) {
+    // El visor guarda el 16:9 y se queda centrado en el hueco, ni estirado ni cortado
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    val cabeDeAncho = maxWidth / 16f * 9f <= maxHeight
     Box(
-        Modifier.fillMaxWidth().fillMaxHeight()
+        (if (cabeDeAncho) Modifier.fillMaxWidth() else Modifier.fillMaxHeight())
+            .aspectRatio(16f / 9f)
             .padding(4.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(
@@ -461,6 +474,7 @@ private fun VisorDeCanal(
         }
 
         MarcoConEscuadras()
+    }
     }
 }
 
