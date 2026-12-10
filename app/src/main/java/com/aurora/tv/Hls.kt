@@ -113,7 +113,7 @@ object Hls {
     // análisis no llega a tiempo, el HLS sigue su camino sin más comprobaciones.
     // ------------------------------------------------------------------------------------
 
-    private const val PRESUPUESTO_MS = 900L
+    private const val PRESUPUESTO_MS = 700L
 
     /** Motivo para dejar el HLS por los códecs del flujo, o null si va bien / no se pudo saber. */
     suspend fun motivoPorCodecs(url: String): String? =
@@ -123,8 +123,8 @@ object Hls {
 
     private fun descarga(url: String, rango: String?): ByteArray? {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 600
-            readTimeout = 600
+            connectTimeout = 400
+            readTimeout = 400
             setRequestProperty("User-Agent", "AURA/${BuildConfig.VERSION_NAME}")
             if (rango != null) setRequestProperty("Range", rango)
             instanceFollowRedirects = true
@@ -132,7 +132,7 @@ object Hls {
         return try {
             if (conn.responseCode !in 200..299) null
             else {
-                val tope = if (rango != null) 96 * 1024 else 16 * 1024
+                val tope = if (rango != null) 24 * 1024 else 16 * 1024
                 val out = java.io.ByteArrayOutputStream()
                 val buf = ByteArray(8192)
                 conn.inputStream.use { ins ->
@@ -169,7 +169,7 @@ object Hls {
         }
         if (lista.contains("#EXT-X-MAP")) return null // fMP4: no hay tablas TS que leer
         val trozo = lista.lines().map { it.trim() }.lastOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return null
-        val datos = descarga(resuelve(actual, trozo), "bytes=0-${96 * 1024}") ?: return null
+        val datos = descarga(resuelve(actual, trozo), "bytes=0-${24 * 1024}") ?: return null
         return analizaTs(datos)
     }
 
