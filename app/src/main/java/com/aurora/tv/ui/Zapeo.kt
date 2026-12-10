@@ -7,6 +7,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
@@ -50,7 +51,11 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -67,7 +72,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +103,8 @@ data class EstadoDirecto(
     val audio: String = "—",
     val subtitulos: String = "No",
     val formato: String = "",
+    /** La chapita de calidad del canal: «4K UHD», «FHD HDR»… */
+    val calidad: String = "",
     val hora: String = "",
     val aviso: String = "",
     val favorito: Boolean = false,
@@ -168,6 +179,9 @@ fun MandosDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirecto) {
             }
         }
 
+        // El marco de la imagen, con sus cuatro escuadras, mientras los mandos están a la vista
+        if (e.visible) MarcoDeImagen()
+
         // 1. ARRIBA: la insignia de DIRECTO, cómo va el canal y la hora
         AnimatedVisibility(
             visible = e.visible,
@@ -239,13 +253,40 @@ fun MandosDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirecto) {
     }
 }
 
+/** El marco cian con las escuadras en las esquinas, como en el diseño. */
+@Composable
+private fun MarcoDeImagen() {
+    Canvas(Modifier.fillMaxSize().padding(9.dp)) {
+        val radio = 18.dp.toPx()
+        drawRoundRect(
+            color = JfBlue.copy(alpha = 0.20f),
+            cornerRadius = CornerRadius(radio, radio),
+            style = Stroke(width = 1.dp.toPx())
+        )
+        val o = 15.dp.toPx()
+        val l = 26.dp.toPx()
+        val c = JfBlue.copy(alpha = 0.85f)
+        val grueso = 2.dp.toPx()
+        val an = size.width
+        val al = size.height
+        listOf(
+            Offset(o, o) to Offset(o + l, o), Offset(o, o) to Offset(o, o + l),
+            Offset(an - o, o) to Offset(an - o - l, o), Offset(an - o, o) to Offset(an - o, o + l),
+            Offset(o, al - o) to Offset(o + l, al - o), Offset(o, al - o) to Offset(o, al - o - l),
+            Offset(an - o, al - o) to Offset(an - o - l, al - o), Offset(an - o, al - o) to Offset(an - o, al - o - l)
+        ).forEach { (de, a) ->
+            drawLine(c, de, a, strokeWidth = grueso, cap = StrokeCap.Round)
+        }
+    }
+}
+
 /**
- * EL CARTEL DE ABAJO DE LA TELE, el del diseño que mandaste.
+ * EL CARTEL DE ABAJO DE LA TELE, el del último diseño.
  *
- * Arriba del cartel, quién eres: el número en degradado, la chapita del logo, el nombre del
- * canal y lo que están dando. Debajo, los botones en pastillas rectangulares que dicen no solo
- * qué hacen sino cómo está cada cosa («Audio · Español 5.1»), y a la derecha el recordatorio de
- * que se puede teclear un número y el botón de pantalla completa.
+ * Arriba, quién eres: el número en degradado, la chapita del logo, el nombre con su etiqueta de
+ * calidad y lo que están dando. Debajo, la línea del degradado y los botones repartidos en DOS
+ * filas, en pastillas con su icono; las que abren un panel llevan su puntita hacia arriba y el
+ * corazón es un redondo que se enciende en degradado cuando el canal es de los tuyos.
  */
 @Composable
 private fun CartelDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirecto) {
@@ -259,106 +300,144 @@ private fun CartelDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirec
             .background(
                 Brush.verticalGradient(listOf(Color.Transparent, Color(0xE606080D), Color(0xFA06080D)))
             )
-            .padding(start = 22.dp, end = 22.dp, top = 34.dp, bottom = 14.dp)
+            .padding(start = 20.dp, end = 20.dp, top = 30.dp, bottom = 13.dp)
     ) {
         // Quién eres
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (numero.isNotBlank()) {
-                Text(
-                    numero,
-                    style = TextStyle(
-                        brush = JfGradient, fontSize = 30.sp, fontWeight = FontWeight.Black
-                    )
-                )
-                Spacer(Modifier.width(12.dp))
+                Text(numero, style = TextStyle(brush = JfGradient, fontSize = 26.sp, fontWeight = FontWeight.Black))
+                Spacer(Modifier.width(11.dp))
             }
             if (canal != null) {
-                ChipDeLogo(api, canal, 54.dp, 30.dp)
-                Spacer(Modifier.width(12.dp))
+                ChipDeLogo(api, canal, 50.dp, 28.dp)
+                Spacer(Modifier.width(11.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(
-                    nombre.ifBlank { "Directo" },
-                    color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        nombre.ifBlank { "Directo" },
+                        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (e.calidad.isNotBlank()) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            e.calidad,
+                            color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Black,
+                            letterSpacing = 0.4.sp,
+                            modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(JfGradient)
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                }
                 if (!programa.isNullOrBlank()) {
                     Text(
-                        programa, color = Color(0xFF9AA3B2), fontSize = 12.sp,
+                        programa, color = Color(0xFF9AA3B2), fontSize = 11.5.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
             }
         }
 
+        Spacer(Modifier.height(10.dp))
+
+        // La línea del degradado
+        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color(0x24FFFFFF))) {
+            Box(Modifier.fillMaxWidth(0.55f).fillMaxHeight().clip(CircleShape).background(JfGradient))
+        }
+
         Spacer(Modifier.height(11.dp))
 
-        // Los botones
+        // Primera fila de botones
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ChipDeTv(if (e.reproduciendo) "Pausa" else "Seguir", onClick = a.play)
-            ChipDeTv("−10 s", onClick = a.atras)
-            ChipDeTv("+10 s", onClick = a.adelante)
-            ChipDeTv("Audio · ${e.audio}", destacado = true, onClick = a.audio)
-            ChipDeTv("Subtítulos · ${e.subtitulos}", activo = e.panel == "subs", onClick = a.subtitulos)
-            ChipDeTv("Guía", activo = e.listaVisible, onClick = a.lista)
-            ChipDeTv(if (e.favorito) "★ Favorito" else "Favorito", activo = e.favorito, onClick = a.favorito)
-            ChipDeTv("Formato", onClick = a.formato)
-            ChipDeTv("Info", activo = e.panel == "datos", onClick = a.datos)
-            Spacer(Modifier.width(2.dp))
-            Text("Teclea un número para ir a ese canal", color = Color(0xFF7D8796), fontSize = 11.sp)
-            Spacer(Modifier.width(2.dp))
-            ChipDeTv("⛶ Pantalla completa", onClick = a.imagen)
+            ChipDeTv(Icons.Rounded.VolumeUp, "Audio", abierta = e.panel == "audio", despliega = true, onClick = a.audio)
+            ChipDeTv(Icons.Rounded.Subtitles, "Subtítulos", abierta = e.panel == "subs", despliega = true, onClick = a.subtitulos)
+            ChipDeTv(Icons.Rounded.FormatListBulleted, "Guía", abierta = e.listaVisible, onClick = a.lista)
+            BotonDeEstrella(e.favorito, a.favorito)
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // Segunda fila
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ChipDeTv(
+                if (e.reproduciendo) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                if (e.reproduciendo) "Pausa" else "Seguir", onClick = a.play
+            )
+            ChipDeTv(Icons.Rounded.Replay10, "10 s", onClick = a.atras)
+            ChipDeTv(Icons.Rounded.Forward10, "10 s", onClick = a.adelante)
+            ChipDeTv(Icons.Rounded.SwapHoriz, "Formato", onClick = a.formato)
+            ChipDeTv(Icons.Rounded.Info, "Info", abierta = e.panel == "datos", despliega = true, onClick = a.datos)
+            ChipDeTv(Icons.Rounded.Fullscreen, "Pantalla", onClick = a.imagen)
         }
     }
 }
 
-/** Una pastilla del cartel de la tele: rectangular, con su borde fino. */
+/** Una pastilla del cartel: su icono, su palabra y, si abre un panel, la puntita hacia arriba. */
 @Composable
 private fun ChipDeTv(
+    icono: androidx.compose.ui.graphics.vector.ImageVector,
     texto: String,
-    destacado: Boolean = false,
-    activo: Boolean = false,
+    abierta: Boolean = false,
+    despliega: Boolean = false,
     onClick: () -> Unit
 ) {
-    Box(
-        Modifier.clip(RoundedCornerShape(8.dp))
-            .then(
-                when {
-                    destacado -> Modifier.background(JfGradient)
-                    activo -> Modifier.background(Color(0x2E00A4DC))
-                    else -> Modifier.background(Color(0x1AFFFFFF))
-                }
-            )
+    Row(
+        Modifier.height(34.dp).clip(RoundedCornerShape(50))
+            .background(if (abierta) JfBlue.copy(alpha = 0.2f) else Color(0x14FFFFFF))
             .border(
                 1.dp,
-                when {
-                    destacado -> Color.Transparent
-                    activo -> Color(0x8000A4DC)
-                    else -> Color(0x24FFFFFF)
-                },
-                RoundedCornerShape(8.dp)
+                if (abierta) JfBlue.copy(alpha = 0.65f) else JfBlue.copy(alpha = 0.3f),
+                RoundedCornerShape(50)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .padding(start = 11.dp, end = if (despliega) 8.dp else 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Icon(icono, texto, tint = if (abierta) JfBlue else Color.White, modifier = Modifier.size(15.dp))
         Text(
             texto,
-            color = if (destacado || activo) Color.White else Color(0xFFD5DCE6),
-            fontSize = 12.sp,
-            fontWeight = if (destacado || activo) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1
+            color = if (abierta) JfBlue else Color(0xFFEAEFF6),
+            fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1
+        )
+        if (despliega) {
+            Icon(
+                if (abierta) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
+                null, tint = if (abierta) JfBlue else Color(0x99FFFFFF), modifier = Modifier.size(15.dp)
+            )
+        }
+    }
+}
+
+/** El corazón del canal, redondo y en degradado cuando ya es de los tuyos. */
+@Composable
+private fun BotonDeEstrella(marcado: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(34.dp).clip(CircleShape)
+            .then(if (marcado) Modifier.background(JfGradient) else Modifier.background(Color(0x14FFFFFF)))
+            .border(1.dp, if (marcado) Color.Transparent else JfBlue.copy(alpha = 0.3f), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            if (marcado) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+            "Favorito",
+            tint = if (marcado) Color(0xFFFFD54F) else Color.White,
+            modifier = Modifier.size(18.dp)
         )
     }
 }
 
-/**
- * Un mando: icono, qué hace y CÓMO ESTÁ AHORA. El que lleva valor lo enseña detrás del punto
- * («Audio · Español 5.1»), que es lo que de verdad hace falta saber sin entrar en ningún menú.
- */
 /**
  * LA TARJETA DE MANDOS, la de la maqueta que mandaste.
  *
@@ -574,11 +653,11 @@ private fun ListaDeZapeo(api: JellyfinApi, e: EstadoDirecto, onCanal: (Int) -> U
     }
     Column(
         Modifier.padding(end = 18.dp, top = 54.dp, bottom = 116.dp)
-            .width(310.dp).fillMaxHeight()
+            .width(248.dp).fillMaxHeight()
             .clip(RoundedCornerShape(14.dp))
             .background(Color(0xEB0E1017))
             .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(14.dp))
-            .padding(13.dp)
+            .padding(11.dp)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(bottom = 9.dp),
@@ -631,9 +710,9 @@ private fun FilaDeCanal(api: JellyfinApi, c: Item, puesto: Boolean, onClick: () 
             numeroDeCanal(c.name),
             color = if (puesto) JfBlue else Color(0xFF8B95A5),
             fontSize = 12.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.width(24.dp)
+            modifier = Modifier.width(20.dp)
         )
-        ChipDeLogo(api, c, 44.dp, 26.dp)
+        ChipDeLogo(api, c, 38.dp, 23.dp)
         Column(Modifier.weight(1f)) {
             Text(
                 nombreDeCanal(c.name),

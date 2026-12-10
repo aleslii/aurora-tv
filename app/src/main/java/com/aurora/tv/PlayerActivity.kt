@@ -721,9 +721,27 @@ class PlayerActivity : ComponentActivity() {
                     Motor.idioma(f).ifBlank { "Sí" }
                 },
                 formato = Stream.formato(intentos.getOrNull(intento) ?: "").takeIf { live } ?: "",
+                calidad = etiquetaDeCalidad(),
                 hora = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
             )
         }
+    }
+
+    /**
+     * La chapita de calidad que va al lado del nombre del canal: 4K UHD, FHD, HD o SD, sacada
+     * de la altura real de la imagen que está entrando, no de lo que diga ninguna ficha.
+     */
+    private fun etiquetaDeCalidad(): String {
+        val alto = player?.videoFormat?.height ?: return ""
+        if (alto <= 0) return ""
+        val hdr = Motor.hdr(player?.videoFormat).isNotBlank()
+        val base = when {
+            alto >= 1900 -> "4K UHD"
+            alto >= 1000 -> "FHD"
+            alto >= 700 -> "HD"
+            else -> "SD"
+        }
+        return if (hdr) "$base HDR" else base
     }
 
     /** Cómo se encaja la imagen en la pantalla: ajustada, llena, recortada o estirada. */
