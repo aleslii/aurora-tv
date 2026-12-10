@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -89,6 +88,8 @@ import android.content.pm.ActivityInfo
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.runtime.CompositionLocalProvider
@@ -132,6 +133,7 @@ fun PantallaDeTv(
     var franjaVisible by remember { mutableStateOf(true) }
     var panel by remember { mutableStateOf("") }
     var completa by remember { mutableStateOf(false) }
+    var aspecto by remember { mutableIntStateOf(0) }
     val tareas = rememberCoroutineScope()
     val ctx = LocalContext.current
 
@@ -462,6 +464,26 @@ fun PantallaDeTv(
                 reproductor = reproductor,
                 reproduciendo = reproduciendo,
                 problema = problema,
+                panel = panel,
+                onPanel = { panel = if (panel == it) "" else it },
+                pistas = pistas,
+                formato = Stream.formato(direcciones.getOrNull(intento) ?: ""),
+                onFormato = {
+                    if (direcciones.size > 1) {
+                        intento = (intento + 1) % direcciones.size
+                        pon(direcciones[intento])
+                    }
+                },
+                favorito = favorito,
+                onFavorito = {
+                    val c = elegido
+                    if (c != null) {
+                        favorito = !favorito
+                        tareas.launch { runCatching { api.marcarFavorito(c.id, favorito) } }
+                    }
+                },
+                aspecto = aspecto,
+                onAspecto = { aspecto = (aspecto + 1) % 3 },
                 onAlternar = {
                     when {
                         !enMarcha -> arranca(elegido)
@@ -567,7 +589,8 @@ private fun PanelDelVisor(
     reproductor: ExoPlayer,
     marca: Int,
     contenedor: String,
-    onCerrar: () -> Unit
+    onCerrar: () -> Unit,
+    abajo: androidx.compose.ui.unit.Dp = 14.dp
 ) {
     val titulo = when (panel) {
         "audio" -> "PISTA DE AUDIO"
@@ -576,7 +599,7 @@ private fun PanelDelVisor(
     }
     Box(Modifier.fillMaxSize().clickable(onClick = onCerrar), contentAlignment = Alignment.BottomStart) {
         Column(
-            Modifier.padding(start = 14.dp, bottom = 14.dp, end = 14.dp)
+            Modifier.padding(start = 14.dp, bottom = abajo, end = 14.dp)
                 .width(248.dp)
                 .clip(RoundedCornerShape(13.dp))
                 .background(Color(0xEB0E1017))
@@ -859,9 +882,10 @@ private tailrec fun android.content.Context.buscaActividad(): Activity? = when (
 }
 
 /**
- * Pantalla completa SIN salir de la pestaña: una capa negra con la imagen, que gira el aparato
- * a horizontal, esconde las barras del sistema y deja un manejo mínimo (salir, anterior,
- * pausa y siguiente). Un toque enseña u oculta los mandos.
+ * Pantalla completa SIN salir de la pestaña: una capa negra que ocupa TODA la pantalla, gira el
+ * aparato a horizontal y esconde las barras del sistema. Lleva los mandos completos del
+ * reproductor, incluido el cambio de aspecto (ajustar, zoom, rellenar) para aprovechar el móvil.
+ * Un toque enseña u oculta los mandos.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -870,6 +894,15 @@ private fun PantallaCompleta(
     reproductor: ExoPlayer,
     reproduciendo: Boolean,
     problema: String,
+    panel: String,
+    onPanel: (String) -> Unit,
+    pistas: Int,
+    formato: String,
+    onFormato: () -> Unit,
+    favorito: Boolean,
+    onFavorito: () -> Unit,
+    aspecto: Int,
+    onAspecto: () -> Unit,
     onAlternar: () -> Unit,
     onAnterior: () -> Unit,
     onSiguiente: () -> Unit,
@@ -890,6 +923,18 @@ private fun PantallaCompleta(
         SideEffect {
             val w = (vista.parent as? DialogWindowProvider)?.window
             if (w != null) {
+                // La ventana ocupa todo, también bajo la muesca y las barras
+                w.setLayout(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    w.attributes = w.attributes.apply {
+                        layoutInDisplayCutoutMode =
+                            android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                }
                 WindowCompat.setDecorFitsSystemWindows(w, false)
                 WindowInsetsControllerCompat(w, vista).apply {
                     hide(WindowInsetsCompat.Type.systemBars())
@@ -898,9 +943,10 @@ private fun PantallaCompleta(
             }
         }
         var mandos by remember { mutableStateOf(true) }
-        LaunchedEffect(mandos, reproduciendo, c?.id) {
-            if (mandos && reproduciendo) { delay(3500); mandos = false }
+        LaunchedEffect(mandos, reproduciendo, c?.id, panel, aspecto) {
+            if (mandos && reproduciendo && panel.isBlank()) { delay(4000); mandos = false }
         }
+        val etiquetaAspecto = when (aspecto) { 1 -> "Zoom"; 2 -> "Rellenar"; else -> "Ajustar" }
         Box(
             Modifier.fillMaxSize().background(Color.Black)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
@@ -915,6 +961,13 @@ private fun PantallaCompleta(
                         setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
                     }
                 },
+                update = {
+                    it.resizeMode = when (aspecto) {
+                        1 -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        2 -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
+                        else -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    }
+                },
                 modifier = Modifier.fillMaxSize()
             )
             if (problema.isNotBlank()) {
@@ -926,64 +979,92 @@ private fun PantallaCompleta(
                 )
             }
             if (mandos) {
-                // arriba: salir y el canal
+                // ---- arriba: salir, canal y aspecto
                 Row(
                     Modifier.align(Alignment.TopStart).fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color(0xB0000000), Color.Transparent)))
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        Modifier.size(38.dp)
+                        Modifier.size(36.dp)
                             .shadow(8.dp, CircleShape, ambientColor = JfBlue, spotColor = JfPurple)
                             .clip(CircleShape).background(JfGradient)
                             .border(1.dp, Color(0x66FFFFFF), CircleShape)
                             .clickable(onClick = onCerrar),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.FullscreenExit, "Salir de pantalla completa", tint = Color.White, modifier = Modifier.size(24.dp))
+                        Icon(Icons.Rounded.FullscreenExit, "Salir de pantalla completa", tint = Color.White, modifier = Modifier.size(22.dp))
                     }
                     Spacer(Modifier.width(12.dp))
                     if (c != null) {
                         val num = numeroDeCanal(c.name)
                         if (num.isNotBlank()) {
-                            Text(num, style = TextStyle(brush = JfGradient, fontSize = 22.sp, fontWeight = FontWeight.Black))
-                            Spacer(Modifier.width(9.dp))
+                            Text(num, style = TextStyle(brush = JfGradient, fontSize = 20.sp, fontWeight = FontWeight.Black))
+                            Spacer(Modifier.width(8.dp))
                         }
                         Text(
-                            nombreDeCanal(c.name), color = Color.White, fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis
+                            nombreDeCanal(c.name), color = Color.White, fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
-                // abajo, en el centro: anterior, pausa, siguiente
+                // ---- abajo: los mandos completos del reproductor
                 Row(
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(18.dp)
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        Modifier.size(42.dp).clip(CircleShape).background(Color(0x66000000))
-                            .border(1.dp, JfBlue.copy(alpha = 0.5f), CircleShape).clickable(onClick = onAnterior),
-                        contentAlignment = Alignment.Center
-                    ) { Icon(Icons.Rounded.SkipPrevious, "Canal anterior", tint = Color.White, modifier = Modifier.size(24.dp)) }
-                    Box(
-                        Modifier.size(54.dp)
-                            .shadow(10.dp, CircleShape, ambientColor = JfBlue, spotColor = JfPurple)
-                            .clip(CircleShape).background(JfGradient).clickable(onClick = onAlternar),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            if (reproduciendo) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            "Reproducir o pausar", tint = Color.White, modifier = Modifier.size(30.dp)
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            Modifier.size(36.dp).clip(CircleShape).background(Color(0x66000000))
+                                .border(1.dp, JfBlue.copy(alpha = 0.5f), CircleShape).clickable(onClick = onAnterior),
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Rounded.SkipPrevious, "Canal anterior", tint = Color.White, modifier = Modifier.size(21.dp)) }
+                        Box(
+                            Modifier.size(46.dp)
+                                .shadow(10.dp, CircleShape, ambientColor = JfBlue, spotColor = JfPurple)
+                                .clip(CircleShape).background(JfGradient).clickable(onClick = onAlternar),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                if (reproduciendo) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                "Reproducir o pausar", tint = Color.White, modifier = Modifier.size(27.dp)
+                            )
+                        }
+                        Box(
+                            Modifier.size(36.dp).clip(CircleShape).background(Color(0x66000000))
+                                .border(1.dp, JfBlue.copy(alpha = 0.5f), CircleShape).clickable(onClick = onSiguiente),
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Rounded.SkipNext, "Canal siguiente", tint = Color.White, modifier = Modifier.size(21.dp)) }
                     }
-                    Box(
-                        Modifier.size(42.dp).clip(CircleShape).background(Color(0x66000000))
-                            .border(1.dp, JfBlue.copy(alpha = 0.5f), CircleShape).clickable(onClick = onSiguiente),
-                        contentAlignment = Alignment.Center
-                    ) { Icon(Icons.Rounded.SkipNext, "Canal siguiente", tint = Color.White, modifier = Modifier.size(24.dp)) }
+                    Spacer(Modifier.weight(1f))
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        PastillaDeTv(Icons.Rounded.Subtitles, null, encendida = panel == "subs") { onPanel("subs") }
+                        PastillaDeTv(Icons.Rounded.MusicNote, null, encendida = panel == "audio") { onPanel("audio") }
+                        PastillaDeTv(Icons.Rounded.AspectRatio, etiquetaAspecto, encendida = aspecto != 0) { onAspecto() }
+                        PastillaDeTv(Icons.Rounded.SwapHoriz, formato.ifBlank { "HLS | TS" }) { onFormato() }
+                        PastillaDeTv(Icons.Rounded.Info, null, encendida = panel == "datos") { onPanel("datos") }
+                        RedondoDeEstrella(favorito) { onFavorito() }
+                    }
                 }
+            }
+            // el panel de audio, subtítulos o información, sobre la barra
+            if (panel.isNotBlank()) {
+                PanelDelVisor(
+                    panel = panel,
+                    reproductor = reproductor,
+                    marca = pistas,
+                    contenedor = formato,
+                    onCerrar = { onPanel(panel) },
+                    abajo = 76.dp
+                )
             }
         }
     }
