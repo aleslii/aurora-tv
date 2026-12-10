@@ -154,8 +154,12 @@ fun PantallaDeTv(
     var pistas by remember { mutableStateOf(0) }
     var problema by remember { mutableStateOf("") }
 
+    val reconexiones = remember { intArrayOf(0) }
+    val hayImagen = remember { booleanArrayOf(false) }
+
     fun pon(url: String) {
         // UNA sola conexión al panel: lo anterior se cierra antes de abrir lo nuevo
+        hayImagen[0] = false
         reproductor.stop()
         reproductor.clearMediaItems()
         reproductor.setMediaItem(Motor.item(url, true))
@@ -165,8 +169,68 @@ fun PantallaDeTv(
         problema = ""
     }
 
+    // ---- anticortes de la pestaña TV (el mismo criterio que el reproductor grande)
+
+    /** Reconecta el canal: cierra, espera 1-2-4 s y vuelve a abrir. Nunca dos conexiones a la vez. */
+    fun reconecta() {
+        val url = direcciones.getOrNull(intento) ?: return
+        if (reconexiones[0] >= 6) {
+            reproductor.stop(); reproductor.clearMediaItems()
+            problema = "Este canal no responde"
+            enMarcha = false
+            return
+        }
+        reconexiones[0]++
+        hayImagen[0] = false
+        reproductor.stop()
+        reproductor.clearMediaItems()
+        val espera = minOf(1000L shl minOf(reconexiones[0] - 1, 2), 4000L)
+        tareas.launch {
+            kotlinx.coroutines.delay(espera)
+            if (enMarcha && direcciones.getOrNull(intento) == url) pon(url)
+        }
+    }
+
+    // Vigilante: canal cortado por el panel, sin datos o con la imagen congelada -> reconecta
+    LaunchedEffect(enMarcha) {
+        if (!enMarcha) return@LaunchedEffect
+        var sinDatosDesde = 0L
+        var quietoDesde = 0L
+        var bienDesde = 0L
+        var ultima = -1L
+        while (true) {
+            kotlinx.coroutines.delay(500)
+            val ahora = android.os.SystemClock.elapsedRealtime()
+            when {
+                !reproductor.playWhenReady -> { sinDatosDesde = 0L; quietoDesde = 0L; bienDesde = 0L }
+                hayImagen[0] && reproductor.playbackState == Player.STATE_BUFFERING &&
+                    reproductor.totalBufferedDuration < 400 -> {
+                    bienDesde = 0L
+                    if (sinDatosDesde == 0L) sinDatosDesde = ahora
+                    else if (ahora - sinDatosDesde > 4_000) { sinDatosDesde = 0L; reconecta() }
+                }
+                reproductor.isPlaying -> {
+                    sinDatosDesde = 0L
+                    val pos = reproductor.currentPosition
+                    if (pos == ultima) {
+                        if (quietoDesde == 0L) quietoDesde = ahora
+                        else if (ahora - quietoDesde > 6_000) { quietoDesde = 0L; bienDesde = 0L; reconecta() }
+                    } else {
+                        ultima = pos; quietoDesde = 0L
+                        if (bienDesde == 0L) bienDesde = ahora
+                        // 20 s yendo bien: se olvidan los intentos anteriores
+                        else if (ahora - bienDesde > 20_000) reconexiones[0] = 0
+                    }
+                }
+                else -> sinDatosDesde = 0L
+            }
+        }
+    }
+
     fun arranca(c: Item?) {
         val canal = c ?: return
+        reconexiones[0] = 0
+        hayImagen[0] = false
         // Una carpeta (la puerta del PIN de adultos: «Teclado», «QR»…) no se reproduce: se abre
         // en su pantalla de siempre
         if (canal.isBrowsable) { onCanal(canal); return }
@@ -210,14 +274,24 @@ fun PantallaDeTv(
             override fun onTracksChanged(t: androidx.media3.common.Tracks) {
                 pistas++
             }
+            override fun onRenderedFirstFrame() { hayImagen[0] = true }
+            override fun onPlaybackStateChanged(estado: Int) {
+                // El panel ha cerrado la emisión: para el reproductor es «fin del vídeo»
+                if (estado == Player.STATE_ENDED && enMarcha) reconecta()
+            }
             override fun onPlayerError(e: PlaybackException) {
-                // Si el HLS no entra, se prueba con el TS, igual que hace el reproductor grande
-                if (intento + 1 < direcciones.size) {
-                    intento += 1
-                    pon(direcciones[intento])
-                } else {
-                    problema = "Este canal no responde"
-                    enMarcha = false
+                when {
+                    // «Te has quedado atrás del directo»: no es un fallo, se salta al directo
+                    e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
+                        reproductor.seekToDefaultPosition(); reproductor.prepare()
+                    }
+                    // El HLS no llegó a dar imagen: se prueba con el TS
+                    !hayImagen[0] && intento + 1 < direcciones.size -> {
+                        intento += 1
+                        pon(direcciones[intento])
+                    }
+                    // Un corte con el canal ya en marcha: se reconecta (hasta 6 veces)
+                    else -> reconecta()
                 }
             }
         }
