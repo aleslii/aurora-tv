@@ -887,7 +887,10 @@ class PlayerActivity : ComponentActivity() {
                     p.playbackState == Player.STATE_ENDED -> reconectar("se cortó la emisión")
 
                     // Lleva demasiado tiempo esperando datos y el buffer está vacío
-                    p.playbackState == Player.STATE_BUFFERING && p.totalBufferedDuration < 400 -> {
+                    // OJO: solo con la imagen ya puesta. Antes de la primera imagen el buffer vacío es
+                    // lo normal (el HLS baja su lista y sus primeros trozos) y reconectar ahí
+                    // reiniciaba la carga y enseñaba «sin datos del canal» sin haber fallado nada.
+                    hayImagen && p.playbackState == Player.STATE_BUFFERING && p.totalBufferedDuration < 400 -> {
                         if (bufferandoDesde == 0L) bufferandoDesde = ahora
                         else if (ahora - bufferandoDesde > 4_000) reconectar("sin datos del canal")
                     }
