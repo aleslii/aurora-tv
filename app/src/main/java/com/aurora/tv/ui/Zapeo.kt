@@ -652,12 +652,12 @@ private fun ListaDeZapeo(api: JellyfinApi, e: EstadoDirecto, onCanal: (Int) -> U
         if (e.actual in e.canales.indices) estado.animateScrollToItem((e.actual - 2).coerceAtLeast(0))
     }
     Column(
-        Modifier.padding(end = 18.dp, top = 54.dp, bottom = 116.dp)
-            .width(248.dp).fillMaxHeight()
+        Modifier.padding(end = 18.dp, top = 54.dp, bottom = 186.dp)
+            .width(306.dp).fillMaxHeight()
             .clip(RoundedCornerShape(14.dp))
             .background(Color(0xEB0E1017))
             .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(14.dp))
-            .padding(11.dp)
+            .padding(13.dp)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(bottom = 9.dp),
@@ -710,9 +710,9 @@ private fun FilaDeCanal(api: JellyfinApi, c: Item, puesto: Boolean, onClick: () 
             numeroDeCanal(c.name),
             color = if (puesto) JfBlue else Color(0xFF8B95A5),
             fontSize = 12.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.width(20.dp)
+            modifier = Modifier.width(24.dp)
         )
-        ChipDeLogo(api, c, 38.dp, 23.dp)
+        ChipDeLogo(api, c, 44.dp, 26.dp)
         Column(Modifier.weight(1f)) {
             Text(
                 nombreDeCanal(c.name),
