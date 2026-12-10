@@ -223,8 +223,8 @@ class PlayerActivity : ComponentActivity() {
                             muestraMandos()
                         },
                         buscar = { ms -> player?.seekTo(ms); muestraMandos() },
-                        atras = { player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) }; muestraMandos() },
-                        adelante = { player?.let { it.seekTo(it.currentPosition + 10_000) }; muestraMandos() },
+                        atras = { salta(-10_000) },
+                        adelante = { salta(10_000) },
                         volumen = { v -> ponVolumen(v) },
                         ventanita = { ponEnVentanita() },
                         elige = { id -> elige(id) },
@@ -597,6 +597,26 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /** El volumen del aparato, de 0 a 1: el mismo que suben y bajan las teclas de volumen. */
+    /**
+     * Atrás y adelante, también en la tele.
+     *
+     * En los canales que llevan margen de directo el salto cae dentro de lo que el aparato ya
+     * tiene guardado; en los que no lo llevan, el canal no deja moverse y se dice con un aviso
+     * en vez de dejar el botón muerto.
+     */
+    private fun salta(ms: Long) {
+        val p = player ?: return
+        muestraMandos()
+        if (!p.isCurrentMediaItemSeekable) {
+            ui { copy(aviso = "Este canal va en directo y no deja moverse") }
+            return
+        }
+        val destino = (p.currentPosition + ms).coerceAtLeast(0)
+        val fin = p.duration
+        p.seekTo(if (fin > 0) destino.coerceAtMost(fin) else destino)
+        ui { copy(aviso = "") }
+    }
+
     /** En la ventanita no cabe ningún mando: se quitan todos y queda solo la imagen. */
     override fun onPictureInPictureModeChanged(
         enVentanita: Boolean,

@@ -286,13 +286,15 @@ private fun TarjetaDeMandos(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (!e.esDirecto) Redondo(Icons.Rounded.Replay10, "Atrás 10 s", onClick = a.atras)
+            // Atrás y adelante también en la tele: en los canales con margen de directo
+            // retroceden y avanzan dentro de lo que ya está en el aparato.
+            Redondo(Icons.Rounded.Replay10, "Atrás 10 s", onClick = a.atras)
             Redondo(
                 if (e.reproduciendo) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 if (e.reproduciendo) "Pausa" else "Reproducir",
                 grande = true, onClick = a.play
             )
-            if (!e.esDirecto) Redondo(Icons.Rounded.Forward10, "Adelante 10 s", onClick = a.adelante)
+            Redondo(Icons.Rounded.Forward10, "Adelante 10 s", onClick = a.adelante)
             Redondo(Icons.Rounded.VolumeUp, "Volumen", onClick = {})
             Slider(
                 value = e.volumen,
@@ -315,7 +317,10 @@ private fun TarjetaDeMandos(
                 if (e.favorito) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 "Favorito", encendido = e.favorito, onClick = a.favorito
             )
-            Redondo(Icons.Rounded.Info, "Información", encendido = e.panel == "datos", onClick = a.datos)
+            Pastilla(
+                Icons.Rounded.Info, "Información", e.panel == "datos", a.datos,
+                destacada = true
+            )
             IconoSuelto(Icons.Rounded.PictureInPictureAlt, "Ventanita", a.ventanita)
             IconoSuelto(Icons.Rounded.Fullscreen, "Pantalla completa", a.imagen)
         }
@@ -392,14 +397,25 @@ private fun Pastilla(
     icono: androidx.compose.ui.graphics.vector.ImageVector,
     texto: String,
     abierta: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    destacada: Boolean = false
 ) {
     Row(
         Modifier.height(31.dp).clip(RoundedCornerShape(50))
-            .background(if (abierta) JfBlue.copy(alpha = 0.2f) else Color(0x14FFFFFF))
+            .background(
+                when {
+                    abierta -> JfBlue.copy(alpha = 0.2f)
+                    destacada -> JfBlue.copy(alpha = 0.12f)
+                    else -> Color(0x14FFFFFF)
+                }
+            )
             .border(
                 1.dp,
-                if (abierta) JfBlue.copy(alpha = 0.55f) else Color(0x1AFFFFFF),
+                when {
+                    abierta -> JfBlue.copy(alpha = 0.55f)
+                    destacada -> JfBlue.copy(alpha = 0.45f)
+                    else -> Color(0x1AFFFFFF)
+                },
                 RoundedCornerShape(50)
             )
             .clickable(onClick = onClick)
@@ -409,12 +425,12 @@ private fun Pastilla(
     ) {
         Icon(
             icono, texto,
-            tint = if (abierta) JfBlue else Color.White,
+            tint = if (abierta || destacada) JfBlue else Color.White,
             modifier = Modifier.size(14.dp)
         )
         Text(
             texto,
-            color = if (abierta) JfBlue else Color.White,
+            color = if (abierta || destacada) JfBlue else Color.White,
             fontSize = 11.5.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
