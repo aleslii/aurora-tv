@@ -271,7 +271,7 @@ private fun TarjetaDeMandos(
                 Brush.verticalGradient(listOf(Color(0xF2121420), Color(0xF5090A10)))
             )
             .border(1.dp, JfGradient, RoundedCornerShape(18.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 11.dp, vertical = 9.dp)
     ) {
         arriba()
 
@@ -284,7 +284,7 @@ private fun TarjetaDeMandos(
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (!e.esDirecto) Redondo(Icons.Rounded.Replay10, "Atrás 10 s", onClick = a.atras)
             Redondo(
@@ -302,15 +302,22 @@ private fun TarjetaDeMandos(
                     activeTrackColor = Color(0xFFBFE6FF),
                     inactiveTrackColor = Color(0x33FFFFFF)
                 ),
-                modifier = Modifier.width(84.dp).height(18.dp)
+                modifier = Modifier.width(74.dp).height(18.dp)
             )
             Text(
                 if (e.esDirecto) e.hora else "${reloj(e.posicionMs)} / ${reloj(e.duracionMs)}",
-                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
                 letterSpacing = 0.4.sp
             )
             Spacer(Modifier.width(1.dp))
-            EnVivo(e.esDirecto)
+            // Lo que antes iba abajo y cabe aquí: el corazón y la información
+            Redondo(
+                if (e.favorito) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                "Favorito", encendido = e.favorito, onClick = a.favorito
+            )
+            Redondo(Icons.Rounded.Info, "Información", encendido = e.panel == "datos", onClick = a.datos)
+            IconoSuelto(Icons.Rounded.PictureInPictureAlt, "Ventanita", a.ventanita)
+            IconoSuelto(Icons.Rounded.Fullscreen, "Pantalla completa", a.imagen)
         }
 
         Spacer(Modifier.height(7.dp))
@@ -319,12 +326,8 @@ private fun TarjetaDeMandos(
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Redondo(
-                if (e.favorito) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                "Favorito", encendido = e.favorito, onClick = a.favorito
-            )
             Pastilla(Icons.Rounded.MusicNote, "Audio", e.panel == "audio", a.audio)
             Pastilla(Icons.Rounded.Subtitles, "Subtítulos", e.panel == "subs", a.subtitulos)
             if (e.esDirecto) {
@@ -333,9 +336,6 @@ private fun TarjetaDeMandos(
             } else {
                 Pastilla(Icons.Rounded.Speed, velocidadComoTexto(e.velocidad), e.panel == "velocidad", a.formato)
             }
-            Pastilla(Icons.Rounded.Info, "Información", e.panel == "datos", a.datos)
-            IconoSuelto(Icons.Rounded.PictureInPictureAlt, "Ventanita", a.ventanita)
-            IconoSuelto(Icons.Rounded.Fullscreen, "Pantalla completa", a.imagen)
         }
     }
 }
@@ -351,14 +351,14 @@ private fun Redondo(
 ) {
     // El de reproducir lleva además su halo, que es lo que le da el aire de la maqueta
     Box(
-        Modifier.size(if (grande) 44.dp else 34.dp),
+        Modifier.size(if (grande) 40.dp else 31.dp),
         contentAlignment = Alignment.Center
     ) {
         if (grande) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(JfBlue.copy(alpha = 0.22f)))
+            Box(Modifier.size(40.dp).clip(CircleShape).background(JfBlue.copy(alpha = 0.22f)))
         }
         Box(
-            Modifier.size(if (grande) 38.dp else 34.dp).clip(CircleShape)
+            Modifier.size(if (grande) 35.dp else 31.dp).clip(CircleShape)
                 .then(
                     when {
                         grande -> Modifier.background(JfGradient)
@@ -380,7 +380,7 @@ private fun Redondo(
             Icon(
                 icono, descripcion,
                 tint = if (encendido && !grande) JfBlue else Color.White,
-                modifier = Modifier.size(if (grande) 20.dp else 17.dp)
+                modifier = Modifier.size(if (grande) 19.dp else 16.dp)
             )
         }
     }
@@ -395,7 +395,7 @@ private fun Pastilla(
     onClick: () -> Unit
 ) {
     Row(
-        Modifier.height(34.dp).clip(RoundedCornerShape(50))
+        Modifier.height(31.dp).clip(RoundedCornerShape(50))
             .background(if (abierta) JfBlue.copy(alpha = 0.2f) else Color(0x14FFFFFF))
             .border(
                 1.dp,
@@ -403,19 +403,19 @@ private fun Pastilla(
                 RoundedCornerShape(50)
             )
             .clickable(onClick = onClick)
-            .padding(start = 11.dp, end = 13.dp),
+            .padding(start = 9.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Icon(
             icono, texto,
             tint = if (abierta) JfBlue else Color.White,
-            modifier = Modifier.size(15.dp)
+            modifier = Modifier.size(14.dp)
         )
         Text(
             texto,
             color = if (abierta) JfBlue else Color.White,
-            fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp,
+            fontSize = 11.5.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
     }
@@ -429,27 +429,10 @@ private fun IconoSuelto(
     onClick: () -> Unit
 ) {
     Box(
-        Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick),
+        Modifier.size(31.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icono, descripcion, tint = Color(0xE6FFFFFF), modifier = Modifier.size(19.dp))
-    }
-}
-
-/** La marca de «en vivo»: el puntito y el borde en el azul de Jellyfin. */
-@Composable
-private fun EnVivo(activo: Boolean) {
-    if (!activo) return
-    Row(
-        Modifier.height(30.dp).clip(RoundedCornerShape(50))
-            .background(JfBlue.copy(alpha = 0.14f))
-            .border(1.dp, JfBlue.copy(alpha = 0.55f), RoundedCornerShape(50))
-            .padding(horizontal = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(JfBlue))
-        Spacer(Modifier.width(6.dp))
-        Text("En vivo", color = JfBlue, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp)
+        Icon(icono, descripcion, tint = Color(0xE6FFFFFF), modifier = Modifier.size(18.dp))
     }
 }
 
