@@ -141,7 +141,7 @@ fun PantallaDeTv(
     // ---- el reproductor que vive DENTRO de la pestaña, para no saltar a otra pantalla
     val reproductor = remember {
         ExoPlayer.Builder(ctx, Motor.renderizadores(ctx))
-            .setLoadControl(Motor.loadControl(true))
+            .setLoadControl(Motor.loadControl(true, ctx))
             .setMediaSourceFactory(Motor.fabricaDeFuentes(true))
             .build()
     }

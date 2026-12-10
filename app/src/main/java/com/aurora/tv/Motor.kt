@@ -59,7 +59,22 @@ object Motor {
      * así que lo reproducido se libera al momento y la memoria se queda plana. Al cambiar de
      * canal o de formato se vacía entero (ver `poner` en PlayerActivity).
      */
-    fun loadControl(live: Boolean): LoadControl = DefaultLoadControl.Builder()
+    /**
+     * Tope de memoria según el aparato: un Fire TV Stick o un móvil justo de RAM no puede
+     * guardar lo mismo que una tablet con 8 GB, y pasarse acaba en cierre por falta de memoria.
+     */
+    private fun topeSegunAparato(ctx: Context?): Int {
+        if (ctx == null) return TOPE_BYTES
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            ?: return TOPE_BYTES
+        return when {
+            am.isLowRamDevice || am.memoryClass < 192 -> 32 * 1024 * 1024
+            am.memoryClass >= 384 -> 80 * 1024 * 1024
+            else -> TOPE_BYTES
+        }
+    }
+
+    fun loadControl(live: Boolean, ctx: Context? = null): LoadControl = DefaultLoadControl.Builder()
         .setAllocator(DefaultAllocator(/* trimOnReset = */ true, 64 * 1024))
         .setBufferDurationsMs(
             /* minBufferMs = */ if (live) 15_000 else 15_000,
@@ -67,7 +82,7 @@ object Motor {
             /* bufferForPlaybackMs = */ if (live) 1_200 else 2_500,
             /* bufferForPlaybackAfterRebufferMs = */ if (live) 3_000 else 5_000
         )
-        .setTargetBufferBytes(TOPE_BYTES)
+        .setTargetBufferBytes(topeSegunAparato(ctx))
         // Clave contra los tirones: el tiempo manda sobre el tope de bytes
         .setPrioritizeTimeOverSizeThresholds(true)
         // En directo no se guarda nada de lo ya visto: se borra al instante

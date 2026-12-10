@@ -189,7 +189,7 @@ class PlayerActivity : ComponentActivity() {
 
         val p = ExoPlayer.Builder(this, Motor.renderizadores(this))
             .setTrackSelector(selector)
-            .setLoadControl(Motor.loadControl(live))
+            .setLoadControl(Motor.loadControl(live, this))
             .setMediaSourceFactory(Motor.fabricaDeFuentes(live))
             .setBandwidthMeter(medidor)
             .build()

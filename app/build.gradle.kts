@@ -72,9 +72,9 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("io.coil-kt:coil-compose:2.7.0")
     // Reproductor: media3 al día
-    implementation("androidx.media3:media3-exoplayer:1.9.0")
-    implementation("androidx.media3:media3-exoplayer-hls:1.9.0")
-    implementation("androidx.media3:media3-ui:1.9.0")
+    implementation("androidx.media3:media3-exoplayer:1.10.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.10.1")
+    implementation("androidx.media3:media3-ui:1.10.1")
     // Decodificadores FFmpeg dentro de la app (AC3, E-AC3, DTS, TrueHD, MP2…): es lo que hace
     // que ningún canal se quede sin sonido sin pedirle al servidor que convierta nada.
     // Compilación de Jellyfin para media3, en Maven Central.
