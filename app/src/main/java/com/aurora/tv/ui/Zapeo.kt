@@ -730,11 +730,20 @@ fun PanelFlotante(e: EstadoDirecto, onElige: (String) -> Unit, onCerrar: () -> U
             if (e.panel == "datos") {
                 Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                     e.datos.forEach { (que, valor) ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp, horizontal = 4.dp)) {
-                            Text(que, color = JfMuted, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 5.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            // El nombre del dato no se parte nunca: manda él y el valor se
+                            // acomoda en lo que queda, aunque tenga que bajar de línea.
+                            Text(
+                                que, color = JfMuted, fontSize = 12.5.sp,
+                                maxLines = 1, softWrap = false
+                            )
+                            Spacer(Modifier.width(12.dp))
                             Text(
                                 valor, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.End
+                                textAlign = TextAlign.End, modifier = Modifier.weight(1f)
                             )
                         }
                     }
