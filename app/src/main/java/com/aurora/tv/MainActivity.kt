@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
+import com.aurora.tv.ui.focoTv
 import com.aurora.tv.ui.Browser
 import com.aurora.tv.ui.LibraryTab
 import com.aurora.tv.ui.ListasTab

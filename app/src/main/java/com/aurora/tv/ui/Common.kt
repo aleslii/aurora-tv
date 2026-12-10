@@ -3,6 +3,7 @@ package com.aurora.tv.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.composed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -312,8 +313,9 @@ fun Marca(grande: Boolean = false, color: Color = Color.White) {
  * en móvil y tableta no se nota.
  */
 fun Modifier.focoTv(shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(10.dp)): Modifier =
-    androidx.compose.ui.composed {
-        var enfocado by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-        this.onFocusChanged { enfocado = it.isFocused }
+    this.composed {
+        val estado = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        val enfocado = estado.value
+        Modifier.onFocusChanged { estado.value = it.isFocused }
             .then(if (enfocado) Modifier.border(2.5.dp, Color.White, shape) else Modifier)
     }
