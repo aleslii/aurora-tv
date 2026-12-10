@@ -77,6 +77,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.aurora.tv.Hls
 import com.aurora.tv.Item
 import com.aurora.tv.JellyfinApi
 import com.aurora.tv.Motor
