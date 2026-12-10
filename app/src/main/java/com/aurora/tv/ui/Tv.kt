@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -83,6 +82,28 @@ import com.aurora.tv.JellyfinApi
 import com.aurora.tv.Motor
 import com.aurora.tv.Stream
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import android.app.Activity
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 /**
  * LA PANTALLA DE TV, con su estética propia.
@@ -110,6 +131,7 @@ fun PantallaDeTv(
     var favorito by remember(elegido?.id) { mutableStateOf(elegido?.favorite ?: false) }
     var franjaVisible by remember { mutableStateOf(true) }
     var panel by remember { mutableStateOf("") }
+    var completa by remember { mutableStateOf(false) }
     val tareas = rememberCoroutineScope()
     val ctx = LocalContext.current
 
@@ -181,15 +203,20 @@ fun PantallaDeTv(
     // Cambiar de canal con el visor encendido zapea de verdad, sin tocar nada más
     LaunchedEffect(elegido?.id) { if (enMarcha) arranca(elegido) }
 
+    // Las letras de esta pantalla no crecen con el tamaño de letra del sistema: así los
+    // canales, la categoría y el buscador caben siempre
+    val densidad = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(densidad.density, 1f)) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val estrecho = maxWidth < 620.dp
+        val compacto = maxHeight < 480.dp
 
         val visorDeCanal: @Composable (Modifier) -> Unit = { mod ->
             Box(mod, contentAlignment = Alignment.Center) {
                     when {
                         especial != null -> especial()
                         canales == null -> cargando()
-                        else -> VisorDeCanal(api, elegido, reproductor, enMarcha, problema)
+                        else -> VisorDeCanal(api, elegido, reproductor, enMarcha && !completa, problema)
                     }
                     // Los paneles de audio, subtítulos e información salen sobre el visor
                     if (panel.isNotBlank()) {
@@ -212,55 +239,67 @@ fun PantallaDeTv(
                         .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(14.dp))
                         .padding(8.dp)
                 ) {
-                    // Buscar
-                    OutlinedTextField(
-                        value = busca,
-                        onValueChange = { busca = it },
-                        singleLine = true,
-                        textStyle = TextStyle(fontSize = 12.sp, color = Color.White),
-                        placeholder = { Text("Buscar", color = JfMuted, fontSize = 12.sp) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Search, null, tint = JfMuted, modifier = Modifier.size(15.dp))
-                        },
-                        shape = RoundedCornerShape(11.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = JfBlue.copy(alpha = 0.6f),
-                            unfocusedBorderColor = Color(0x1FFFFFFF),
-                            focusedContainerColor = Color(0x14FFFFFF),
-                            unfocusedContainerColor = Color(0x14FFFFFF),
-                            cursorColor = JfBlue
-                        ),
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                    )
-
-                    Spacer(Modifier.height(6.dp))
-
-                    // La categoría, justo debajo del buscador y con su desplegable
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(JfPurple.copy(alpha = 0.40f), JfBlue.copy(alpha = 0.26f))
+                    val campo: @Composable (Modifier) -> Unit = { m ->
+                        Row(
+                            m.height(34.dp).clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x14FFFFFF))
+                                .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Search, null, tint = JfMuted, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (busca.isEmpty()) {
+                                    Text("Buscar", color = JfMuted, fontSize = 11.sp, maxLines = 1)
+                                }
+                                BasicTextField(
+                                    value = busca,
+                                    onValueChange = { busca = it },
+                                    singleLine = true,
+                                    textStyle = TextStyle(fontSize = 11.sp, color = Color.White),
+                                    cursorBrush = SolidColor(JfBlue),
+                                    modifier = Modifier.fillMaxWidth()
                                 )
-                            )
-                            .border(1.dp, JfBlue.copy(alpha = 0.35f), RoundedCornerShape(11.dp))
-                            .clickable { desplegado = !desplegado }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            categoria?.name ?: "Todas",
-                            color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            if (desplegado) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                            "Elegir categoría", tint = Color.White, modifier = Modifier.size(16.dp)
-                        )
+                            }
+                        }
                     }
-
+                    val selector: @Composable (Modifier) -> Unit = { m ->
+                        Row(
+                            m.height(34.dp).clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(JfPurple.copy(alpha = 0.40f), JfBlue.copy(alpha = 0.26f))
+                                    )
+                                )
+                                .border(1.dp, JfBlue.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                .clickable { desplegado = !desplegado }
+                                .padding(horizontal = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                categoria?.name ?: "Todas",
+                                color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                if (desplegado) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                "Elegir categoría", tint = Color.White, modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                    if (estrecho) {
+                        // Móvil en vertical: buscar y categoría en la misma línea, para dejar sitio a los canales
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            campo(Modifier.weight(1f))
+                            selector(Modifier.weight(1f))
+                        }
+                    } else {
+                        campo(Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(6.dp))
+                        selector(Modifier.fillMaxWidth())
+                    }
                     Spacer(Modifier.height(6.dp))
 
                     if (desplegado) {
@@ -324,10 +363,9 @@ fun PantallaDeTv(
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF2080910))))
                     .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 8.dp)
             ) {
-            CartelDeTv(api, elegido, reproduciendo)
-            Spacer(Modifier.height(8.dp))
-            // En vertical los botones no caben de un tirón: van en dos filas, y así
-            // la pantalla completa no se queda nunca fuera de la vista.
+            CartelDeTv(api, elegido, reproduciendo, compacto = estrecho || compacto)
+            Spacer(Modifier.height(6.dp))
+            // Todo en una sola fila, también en el móvil en vertical
             val botones: List<@Composable () -> Unit> = listOf(
                 {
                     BotonDePlay(reproduciendo) {
@@ -351,7 +389,8 @@ fun PantallaDeTv(
                 {
                     PastillaDeTv(
                         Icons.Rounded.SwapHoriz,
-                        Stream.formato(direcciones.getOrNull(intento) ?: "").ifBlank { "HLS | TS" }
+                        if (estrecho) null
+                        else Stream.formato(direcciones.getOrNull(intento) ?: "").ifBlank { "HLS | TS" }
                     ) {
                         if (direcciones.size > 1) {
                             intento = (intento + 1) % direcciones.size
@@ -377,20 +416,18 @@ fun PantallaDeTv(
                     }
                 },
                 {
-                    PastillaDeTv(Icons.Rounded.Fullscreen, null) {
-                        reproductor.pause()
-                        elegido?.let(onCanal)
+                    BotonPantallaCompleta {
+                        panel = ""
+                        completa = true
+                        if (!enMarcha) arranca(elegido)
                     }
                 }
             )
-            val porFila = if (estrecho) 4 else botones.size
-            botones.chunked(porFila).forEach { fila ->
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) { fila.forEach { it() } }
-            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = if (estrecho) Arrangement.SpaceBetween else Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) { botones.forEach { it() } }
             }
         }
 
@@ -411,12 +448,39 @@ fun PantallaDeTv(
                     visorDeCanal(Modifier.weight(1f).fillMaxHeight())
                     if (franjaVisible && especial == null) {
                         Spacer(Modifier.width(9.dp))
-                        franja(Modifier.width(240.dp).fillMaxHeight())
+                        franja(Modifier.width(if (compacto) 210.dp else 240.dp).fillMaxHeight())
                     }
                 }
                 if (especial == null) Box(Modifier.padding(horizontal = 10.dp)) { barra() }
             }
         }
+
+        // ---- pantalla completa: se hace aquí mismo, sin saltar a otra pantalla
+        if (completa) {
+            PantallaCompleta(
+                c = elegido,
+                reproductor = reproductor,
+                reproduciendo = reproduciendo,
+                problema = problema,
+                onAlternar = {
+                    when {
+                        !enMarcha -> arranca(elegido)
+                        reproduciendo -> reproductor.pause()
+                        else -> reproductor.play()
+                    }
+                },
+                onAnterior = {
+                    val i = filtrados.indexOfFirst { it.id == elegido?.id }
+                    if (i > 0) elegido = filtrados[i - 1]
+                },
+                onSiguiente = {
+                    val i = filtrados.indexOfFirst { it.id == elegido?.id }
+                    if (i >= 0 && i < filtrados.lastIndex) elegido = filtrados[i + 1]
+                },
+                onCerrar = { completa = false }
+            )
+        }
+    }
     }
 }
 
@@ -436,6 +500,7 @@ private fun VisorDeCanal(
     // El visor guarda el 16:9 y se queda centrado en el hueco, ni estirado ni cortado
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     val cabeDeAncho = maxWidth / 16f * 9f <= maxHeight
+    val pequeno = maxHeight < 210.dp || maxWidth < 300.dp
     Box(
         (if (cabeDeAncho) Modifier.fillMaxWidth() else Modifier.fillMaxHeight())
             .aspectRatio(16f / 9f)
@@ -462,15 +527,15 @@ private fun VisorDeCanal(
             Text("Elige un canal en la lista", color = JfMuted, fontSize = 12.sp)
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                ChipDeLogo(api, c, 148.dp, 84.dp)
-                Spacer(Modifier.height(14.dp))
+                ChipDeLogo(api, c, if (pequeno) 84.dp else 148.dp, if (pequeno) 48.dp else 84.dp)
+                Spacer(Modifier.height(if (pequeno) 6.dp else 14.dp))
                 Text(
                     nombreDeCanal(c.name),
-                    color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black,
+                    color = Color.White, fontSize = if (pequeno) 13.sp else 17.sp, fontWeight = FontWeight.Black,
                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 18.dp)
                 )
-                programaDeCanal(c.name)?.let {
+                programaDeCanal(c.name)?.takeIf { !pequeno }?.let {
                     Spacer(Modifier.height(3.dp))
                     Text(it, color = JfMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -487,7 +552,6 @@ private fun VisorDeCanal(
             )
         }
 
-        MarcoConEscuadras()
     }
     }
 }
@@ -603,40 +667,14 @@ private fun FilaDeDato(que: String, valor: String) {
     }
 }
 
-/** El marco cian con las cuatro escuadras, el mismo que lleva el reproductor. */
-@Composable
-private fun MarcoConEscuadras() {
-    Canvas(Modifier.fillMaxSize().padding(6.dp)) {
-        val radio = 16.dp.toPx()
-        drawRoundRect(
-            color = JfBlue.copy(alpha = 0.22f),
-            cornerRadius = CornerRadius(radio, radio),
-            style = Stroke(width = 1.dp.toPx())
-        )
-        val o = 13.dp.toPx()
-        val l = 24.dp.toPx()
-        val c = JfBlue.copy(alpha = 0.8f)
-        val g = 2.dp.toPx()
-        val an = size.width
-        val al = size.height
-        listOf(
-            Offset(o, o) to Offset(o + l, o), Offset(o, o) to Offset(o, o + l),
-            Offset(an - o, o) to Offset(an - o - l, o), Offset(an - o, o) to Offset(an - o, o + l),
-            Offset(o, al - o) to Offset(o + l, al - o), Offset(o, al - o) to Offset(o, al - o - l),
-            Offset(an - o, al - o) to Offset(an - o - l, al - o),
-            Offset(an - o, al - o) to Offset(an - o, al - o - l)
-        ).forEach { (de, a) -> drawLine(c, de, a, strokeWidth = g, cap = StrokeCap.Round) }
-    }
-}
-
 /** El cartel de debajo del visor: número en degradado, logo y nombre. */
 @Composable
-private fun CartelDeTv(api: JellyfinApi, c: Item?, enDirecto: Boolean) {
+private fun CartelDeTv(api: JellyfinApi, c: Item?, enDirecto: Boolean, compacto: Boolean = false) {
     if (c == null) return
     val num = numeroDeCanal(c.name)
     // La línea del degradado, como en el reproductor
     Box(
-        Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp).clip(CircleShape)
+        Modifier.fillMaxWidth().padding(top = if (compacto) 4.dp else 8.dp).height(if (compacto) 3.dp else 4.dp).clip(CircleShape)
             .background(Color(0x24FFFFFF))
     ) {
         Box(
@@ -644,21 +682,21 @@ private fun CartelDeTv(api: JellyfinApi, c: Item?, enDirecto: Boolean) {
                 .clip(CircleShape).background(JfGradient)
         )
     }
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = if (compacto) 5.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (num.isNotBlank()) {
-            Text(num, style = TextStyle(brush = JfGradient, fontSize = 24.sp, fontWeight = FontWeight.Black))
-            Spacer(Modifier.width(10.dp))
+            Text(num, style = TextStyle(brush = JfGradient, fontSize = if (compacto) 19.sp else 24.sp, fontWeight = FontWeight.Black))
+            Spacer(Modifier.width(if (compacto) 7.dp else 10.dp))
         }
-        ChipDeLogo(api, c, 46.dp, 26.dp)
-        Spacer(Modifier.width(10.dp))
+        ChipDeLogo(api, c, if (compacto) 38.dp else 46.dp, if (compacto) 22.dp else 26.dp)
+        Spacer(Modifier.width(if (compacto) 7.dp else 10.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 nombreDeCanal(c.name),
-                color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                color = Color.White, fontSize = if (compacto) 12.sp else 14.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             programaDeCanal(c.name)?.let {
-                Text(it, color = JfMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(it, color = JfMuted, fontSize = if (compacto) 9.5.sp else 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -673,7 +711,7 @@ private fun PastillaDeTv(
     onClick: () -> Unit
 ) {
     Row(
-        Modifier.height(34.dp).clip(RoundedCornerShape(50))
+        Modifier.height(32.dp).clip(RoundedCornerShape(50))
             .background(if (encendida) JfBlue.copy(alpha = 0.2f) else Color(0x14FFFFFF))
             .border(
                 1.dp,
@@ -681,14 +719,14 @@ private fun PastillaDeTv(
                 RoundedCornerShape(50)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = if (texto.isNullOrBlank()) 11.dp else 13.dp),
+            .padding(horizontal = if (texto.isNullOrBlank()) 8.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Icon(
             icono, texto ?: "",
             tint = if (encendida) JfBlue else Color.White,
-            modifier = Modifier.size(if (texto.isNullOrBlank()) 17.dp else 15.dp)
+            modifier = Modifier.size(if (texto.isNullOrBlank()) 16.dp else 15.dp)
         )
         if (!texto.isNullOrBlank()) {
             Text(
@@ -704,9 +742,9 @@ private fun PastillaDeTv(
 @Composable
 private fun BotonDePlay(reproduciendo: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.height(34.dp).clip(RoundedCornerShape(50)).background(JfGradient)
+        Modifier.height(32.dp).clip(RoundedCornerShape(50)).background(JfGradient)
             .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp),
+            .padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -723,7 +761,7 @@ private fun BotonDePlay(reproduciendo: Boolean, onClick: () -> Unit) {
 @Composable
 private fun RedondoDeEstrella(marcado: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(34.dp).clip(CircleShape)
+        Modifier.size(32.dp).clip(CircleShape)
             .then(if (marcado) Modifier.background(JfGradient) else Modifier.background(Color(0x14FFFFFF)))
             .border(1.dp, if (marcado) Color.Transparent else JfBlue.copy(alpha = 0.3f), CircleShape)
             .clickable(onClick = onClick),
@@ -793,6 +831,160 @@ private fun FilaDeFranja(
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Rounded.PlayArrow, "Ver", tint = JfBlue, modifier = Modifier.size(13.dp))
+        }
+    }
+}
+
+
+/** El botón de pantalla completa: redondo, en degradado Jellyfin y con su brillo. */
+@Composable
+private fun BotonPantallaCompleta(onClick: () -> Unit) {
+    Box(
+        Modifier.size(32.dp)
+            .shadow(8.dp, CircleShape, ambientColor = JfBlue, spotColor = JfPurple)
+            .clip(CircleShape)
+            .background(JfGradient)
+            .border(1.dp, Color(0x66FFFFFF), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Rounded.Fullscreen, "Pantalla completa", tint = Color.White, modifier = Modifier.size(20.dp))
+    }
+}
+
+private tailrec fun android.content.Context.buscaActividad(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.buscaActividad()
+    else -> null
+}
+
+/**
+ * Pantalla completa SIN salir de la pestaña: una capa negra con la imagen, que gira el aparato
+ * a horizontal, esconde las barras del sistema y deja un manejo mínimo (salir, anterior,
+ * pausa y siguiente). Un toque enseña u oculta los mandos.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+private fun PantallaCompleta(
+    c: Item?,
+    reproductor: ExoPlayer,
+    reproduciendo: Boolean,
+    problema: String,
+    onAlternar: () -> Unit,
+    onAnterior: () -> Unit,
+    onSiguiente: () -> Unit,
+    onCerrar: () -> Unit
+) {
+    val ctx = LocalContext.current
+    DisposableEffect(Unit) {
+        val act = ctx.buscaActividad()
+        val antes = act?.requestedOrientation
+        act?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose { if (act != null && antes != null) act.requestedOrientation = antes }
+    }
+    Dialog(
+        onDismissRequest = onCerrar,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        val vista = LocalView.current
+        SideEffect {
+            val w = (vista.parent as? DialogWindowProvider)?.window
+            if (w != null) {
+                WindowCompat.setDecorFitsSystemWindows(w, false)
+                WindowInsetsControllerCompat(w, vista).apply {
+                    hide(WindowInsetsCompat.Type.systemBars())
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            }
+        }
+        var mandos by remember { mutableStateOf(true) }
+        LaunchedEffect(mandos, reproduciendo, c?.id) {
+            if (mandos && reproduciendo) { delay(3500); mandos = false }
+        }
+        Box(
+            Modifier.fillMaxSize().background(Color.Black)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                    mandos = !mandos
+                }
+        ) {
+            AndroidView(
+                factory = { x ->
+                    PlayerView(x).apply {
+                        player = reproductor
+                        useController = false
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            if (problema.isNotBlank()) {
+                Text(
+                    problema, color = Color.White, fontSize = 12.sp,
+                    modifier = Modifier.align(Alignment.Center)
+                        .clip(RoundedCornerShape(10.dp)).background(Color(0xCC7F1D1D))
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+            if (mandos) {
+                // arriba: salir y el canal
+                Row(
+                    Modifier.align(Alignment.TopStart).fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color(0xB0000000), Color.Transparent)))
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(38.dp)
+                            .shadow(8.dp, CircleShape, ambientColor = JfBlue, spotColor = JfPurple)
+                            .clip(CircleShape).background(JfGradient)
+                            .border(1.dp, Color(0x66FFFFFF), CircleShape)
+                            .clickable(onClick = onCerrar),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.FullscreenExit, "Salir de pantalla completa", tint = Color.White, modifier = Modifier.size(24.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    if (c != null) {
+                        val num = numeroDeCanal(c.name)
+                        if (num.isNotBlank()) {
+                            Text(num, style = TextStyle(brush = JfGradient, fontSize = 22.sp, fontWeight = FontWeight.Black))
+                            Spacer(Modifier.width(9.dp))
+                        }
+                        Text(
+                            nombreDeCanal(c.name), color = Color.White, fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                // abajo, en el centro: anterior, pausa, siguiente
+                Row(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    Box(
+                        Modifier.size(42.dp).clip(CircleShape).background(Color(0x66000000))
+                            .border(1.dp, JfBlue.copy(alpha = 0.5f), CircleShape).clickable(onClick = onAnterior),
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Rounded.SkipPrevious, "Canal anterior", tint = Color.White, modifier = Modifier.size(24.dp)) }
+                    Box(
+                        Modifier.size(54.dp)
+                            .shadow(10.dp, CircleShape, ambientColor = JfBlue, spotColor = JfPurple)
+                            .clip(CircleShape).background(JfGradient).clickable(onClick = onAlternar),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            if (reproduciendo) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            "Reproducir o pausar", tint = Color.White, modifier = Modifier.size(30.dp)
+                        )
+                    }
+                    Box(
+                        Modifier.size(42.dp).clip(CircleShape).background(Color(0x66000000))
+                            .border(1.dp, JfBlue.copy(alpha = 0.5f), CircleShape).clickable(onClick = onSiguiente),
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Rounded.SkipNext, "Canal siguiente", tint = Color.White, modifier = Modifier.size(24.dp)) }
+                }
+            }
         }
     }
 }
