@@ -38,16 +38,12 @@ object Compatibilidad {
      * basta con ponerlo aquí.
      */
     val AUDIOS_QUE_NO_VAN_EN_HLS = setOf(
-        "mp2",      // MPEG capa II: el de media televisión española. El caso de MOVISTAR ACCIÓN.
+        "mp2",      // MPEG capa II: el caso medido de MOVISTAR ACCIÓN (HLS mudo).
         "mp1",      // MPEG capa I, de canales antiguos
-        "ac3",      // Dolby Digital
-        "eac3",     // Dolby Digital Plus
         "dts",      // DTS
         "truehd",   // Dolby TrueHD
-        "mlp",      // el envoltorio del TrueHD
-        "pcm_s16le", "pcm_s24le", "pcm_alaw", "pcm_mulaw",
-        "vorbis",
-        "flac"
+        "mlp"       // el envoltorio del TrueHD
+        // AC-3, E-AC-3, AAC, PCM… SÍ van bien dentro de un HLS: no se mandan al TS por eso.
     )
 
     /**
@@ -55,10 +51,7 @@ object Compatibilidad {
      * SD antiguos que el envoltorio HLS no sabe trocear y salen a tirones o directamente negros.
      */
     val VIDEOS_QUE_NO_VAN_EN_HLS = setOf(
-        "mpeg2video",
-        "mpeg",
-        "vc1",
-        "mpeg4"
+        "vc1"       // MPEG-2 y MPEG-4 sí van bien en HLS (casi todos los canales SD); VC-1 no
     )
 
     /**

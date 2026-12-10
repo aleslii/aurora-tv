@@ -352,10 +352,16 @@ object Motor {
  * próxima vez se le pide TS directamente: se nota al cambiar de canal.
  */
 object Formatos {
-    private val bueno = HashMap<String, String>()
+    /** Lo que funcionó la última vez en cada canal y cuándo. Caduca: un fallo de hoy no es para siempre. */
+    private val bueno = HashMap<String, Pair<String, Long>>()
+    private const val CADUCA_MS = 10 * 60 * 1000L
+
     fun recuerda(canal: String?, url: String) {
-        if (canal != null) bueno[canal] = Stream.formato(url)
+        if (canal != null) bueno[canal] = Stream.formato(url) to System.currentTimeMillis()
     }
 
-    fun preferido(canal: String?): String? = canal?.let { bueno[it] }
+    fun preferido(canal: String?): String? {
+        val (formato, cuando) = canal?.let { bueno[it] } ?: return null
+        return if (System.currentTimeMillis() - cuando < CADUCA_MS) formato else null
+    }
 }

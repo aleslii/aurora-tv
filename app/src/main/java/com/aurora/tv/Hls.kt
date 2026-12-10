@@ -34,8 +34,8 @@ object Hls {
         try {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 1500
-                readTimeout = 1500
+                connectTimeout = 4000
+                readTimeout = 4000
                 setRequestProperty("User-Agent", "AURA/${BuildConfig.VERSION_NAME}")
                 setRequestProperty("Range", "bytes=0-$LIMITE")
                 instanceFollowRedirects = true
@@ -93,12 +93,11 @@ object Hls {
      * cambio a TS, o null para quedarse en HLS.
      */
     fun motivoParaIrseATs(r: Revision): String? {
-        if (!r.vale) return r.motivo
-        // Trozos largos = mucho retardo y cortes feos al zapear
-        if (r.duracionTrozo >= 10) return "los trozos del HLS son de ${r.duracionTrozo.toInt()} s"
-        // Muy pocos trozos en la lista: el HLS se queda sin margen y corta en cuanto hay un tirón
-        if (r.trozos in 1..2 && r.duracionTrozo > 0 && r.trozos * r.duracionTrozo < 8) {
-            return "el HLS apenas tiene emisión guardada"
+        // Solo se abandona el HLS si la lista es INVÁLIDA de verdad. Que el panel tarde, que
+        // responda raro a la prueba o que los trozos sean largos NO es motivo: el reproductor
+        // lo lleva bien y cambiar de formato por eso era lo que mandaba casi todo al TS.
+        if (!r.vale && (r.motivo.contains("no es una lista válida") || r.motivo.contains("llega vacío"))) {
+            return r.motivo
         }
         return null
     }

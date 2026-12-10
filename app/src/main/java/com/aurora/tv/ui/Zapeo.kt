@@ -291,9 +291,10 @@ private fun MarcoDeImagen() {
 @Composable
 private fun CartelDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirecto) {
     val canal = e.canales.getOrNull(e.actual)
-    val nombre = canal?.let { nombreDeCanal(it.name) } ?: e.titulo
-    val numero = canal?.let { numeroDeCanal(it.name) } ?: ""
-    val programa = canal?.let { programaDeCanal(it.name) }
+    // Sin la lista de canales todavía, se saca todo del título con el que se abrió
+    val nombre = canal?.let { nombreDeCanal(it.name) } ?: nombreDeCanal(e.titulo)
+    val numero = canal?.let { numeroDeCanal(it.name) } ?: numeroDeCanal(e.titulo)
+    val programa = canal?.let { programaDeCanal(it.name) } ?: programaDeCanal(e.titulo)
 
     Column(
         Modifier.fillMaxWidth()

@@ -165,6 +165,11 @@ class JellyfinApi(private val prefs: Prefs) {
      * mismos nombres que usa Jellyfin (SortName, DateCreated, PremiereDate…), para que AURA
      * coloque exactamente igual que la web y las apps oficiales.
      */
+    /** Un solo elemento (para completar lo que el reproductor no recibió: nombre, categoría…). */
+    suspend fun item(id: String): Item? = runCatching {
+        parseItem(JSONObject(call("GET", "/Users/$userId/Items/$id?Fields=$fields")))
+    }.getOrNull()
+
     suspend fun children(parentId: String, limit: Int = 2000, sortBy: String = "SortName", desc: Boolean = false): List<Item> =
         parseItems(call("GET", "/Users/$userId/Items?ParentId=$parentId&SortBy=$sortBy&SortOrder=${orden(desc)}&Limit=$limit&Fields=$fields&ImageTypeLimit=1&EnableTotalRecordCount=false"))
             .sortedWith(compareByDescending<Item> { it.isBrowsable })

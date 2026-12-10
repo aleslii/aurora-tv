@@ -539,14 +539,24 @@ class PlayerActivity : ComponentActivity() {
      * demás sigue funcionando igual.
      */
     private fun cargaLosCanales() {
-        val padre = padreId ?: return
         lifecycleScope.launch {
-            val lista = runCatching { api.children(padre) }.getOrDefault(emptyList())
-                .filter { !it.isBrowsable }
+            // El propio canal: así hay nombre, número y logo aunque no llegara la categoría
+            val yo = itemId?.let { api.item(it) }
+            if (yo != null && titulo.isBlank()) {
+                titulo = yo.name
+                ui { copy(titulo = yo.name) }
+            }
+            val padre = padreId ?: yo?.parentId
+            var lista = if (padre == null) emptyList() else
+                runCatching { api.children(padre) }.getOrDefault(emptyList()).filter { !it.isBrowsable }
+            if (yo != null && lista.none { it.id == yo.id }) lista = listOf(yo) + lista
             if (lista.isEmpty()) return@launch
+            val nombreCategoria = categoria.ifBlank {
+                padre?.let { api.item(it)?.name } ?: ""
+            }
             canales = lista
             val n = lista.indexOfFirst { it.id == itemId }
-            ui { copy(canales = lista, actual = n, categoria = categoria) }
+            ui { copy(canales = lista, actual = n, categoria = nombreCategoria) }
         }
     }
 
@@ -848,7 +858,8 @@ class PlayerActivity : ComponentActivity() {
      */
     private fun elSonidoNoArranca(ahora: Long): Boolean {
         if (!hayImagen || primerFrameEn == 0L) return false
-        if (ahora - primerFrameEn < 1_500) return false
+        // El descodificador de audio puede tardar en arrancar: no se da por mudo antes de 6 s
+        if (ahora - primerFrameEn < 6_000) return false
         val p = player ?: return false
         if (p.currentTracks.groups.none { it.type == C.TRACK_TYPE_AUDIO }) return false
         val c = contadoresAudio ?: return true
@@ -873,11 +884,13 @@ class PlayerActivity : ComponentActivity() {
                 }
                 val ahora = SystemClock.elapsedRealtime()
 
-                // Arranque: si en 2,5 s no hay imagen, al otro formato sin esperar más
+                // Arranque: el HLS necesita su tiempo (resolver, bajar la lista y los primeros
+                // trozos, y más si el tráfico va por la VPN). Si el reproductor da un error de
+                // verdad, el cambio a TS ya se hace por la otra vía; esto es solo la red de
+                // seguridad para cuando se queda callado.
                 if (!hayImagen && intentoDesde > 0) {
                     val enHls = Stream.formato(intentos.getOrNull(intento) ?: "") == "HLS"
-                    // El HLS tiene 1,2 s para dar imagen; si no, al TS en el acto
-                    if (enHls && ahora - intentoDesde > 1_200 && cambiaDeFormato(null, "no arrancaba")) continue
+                    if (enHls && ahora - intentoDesde > 12_000 && cambiaDeFormato(null, "no arrancaba")) continue
                     // En TS no se cambia de formato (es el bueno): se reconecta
                     if (!enHls && ahora - intentoDesde > 8_000) { reconectar("no arranca"); continue }
                 }

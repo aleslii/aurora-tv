@@ -392,7 +392,7 @@ fun PantallaDeTv(
                     PastillaDeTv(
                         Icons.Rounded.SwapHoriz,
                         if (estrecho) null
-                        else Stream.formato(direcciones.getOrNull(intento) ?: "").ifBlank { "HLS | TS" }
+                        else "Formato"
                     ) {
                         if (direcciones.size > 1) {
                             intento = (intento + 1) % direcciones.size
@@ -1049,7 +1049,7 @@ private fun PantallaCompleta(
                         PastillaDeTv(Icons.Rounded.Subtitles, null, encendida = panel == "subs") { onPanel("subs") }
                         PastillaDeTv(Icons.Rounded.MusicNote, null, encendida = panel == "audio") { onPanel("audio") }
                         PastillaDeTv(Icons.Rounded.AspectRatio, etiquetaAspecto, encendida = aspecto != 0) { onAspecto() }
-                        PastillaDeTv(Icons.Rounded.SwapHoriz, formato.ifBlank { "HLS | TS" }) { onFormato() }
+                        PastillaDeTv(Icons.Rounded.SwapHoriz, "Formato") { onFormato() }
                         PastillaDeTv(Icons.Rounded.Info, null, encendida = panel == "datos") { onPanel("datos") }
                         RedondoDeEstrella(favorito) { onFavorito() }
                     }
