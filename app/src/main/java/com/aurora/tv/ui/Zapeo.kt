@@ -30,7 +30,43 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.Icon
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,7 +117,9 @@ data class EstadoDirecto(
     // ---- el panel flotante que esté abierto: "", "audio", "subs", "velocidad" o "datos"
     val panel: String = "",
     val opciones: List<Opcion> = emptyList(),
-    val datos: List<Pair<String, String>> = emptyList()
+    val datos: List<Pair<String, String>> = emptyList(),
+    /** Volumen del aparato, de 0 a 1, para el deslizador de la barra. */
+    val volumen: Float = 0.6f
 )
 
 /** Lo que se puede hacer desde los mandos. */
@@ -91,6 +129,9 @@ class AccionesDirecto(
     val buscar: (Long) -> Unit = {},
     val elige: (String) -> Unit = {},
     val pantalla: () -> Unit = {},
+    val volumen: (Float) -> Unit = {},
+    val atras: () -> Unit = {},
+    val adelante: () -> Unit = {},
     val audio: () -> Unit,
     val subtitulos: () -> Unit,
     val formato: () -> Unit,
@@ -172,45 +213,19 @@ fun MandosDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirecto) {
             ListaDeZapeo(api, e, a.canal)
         }
 
-        // Abajo: la ficha del canal y los mandos
+        // Abajo: la tarjeta de mandos
         AnimatedVisibility(
             visible = e.visible && e.esDirecto,
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000), Color(0xF2000000))))
-                    .padding(start = 20.dp, end = 20.dp, top = 44.dp, bottom = 16.dp)
-            ) {
+            TarjetaDeMandos(e, a) {
                 e.canales.getOrNull(e.actual)?.let { c -> FichaDeCanal(api, c) }
-                    ?: Text(e.titulo, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-
-                Spacer(Modifier.height(12.dp))
-                // Hilo con el degradado de la marca, a modo de raya de separación
-                Box(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(50)).background(JfGradient))
-                Spacer(Modifier.height(12.dp))
-
-                // Los mandos, en una fila que se desliza: así caben todos en cualquier pantalla
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Mando("🔊", "Audio", e.audio, destacado = true, onClick = a.audio)
-                    Mando("💬", "Subtítulos", e.subtitulos, onClick = a.subtitulos)
-                    Mando("☰", "Canales", null, onClick = a.lista)
-                    Mando("⇄", "Formato", e.formato, onClick = a.formato)
-                    Mando("⤢", "Imagen", null, onClick = a.imagen)
-                    Mando(if (e.favorito) "★" else "☆", "Favorito", null, onClick = a.favorito)
-                    Mando("ℹ", "Datos", null, onClick = a.datos)
-                }
-                Spacer(Modifier.height(9.dp))
-                Text(
-                    "Teclea un número para ir a ese canal",
-                    color = JfMuted, fontSize = 11.sp
-                )
+                    ?: Text(
+                        e.titulo, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
             }
         }
 
@@ -231,26 +246,173 @@ fun MandosDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirecto) {
  * Un mando: icono, qué hace y CÓMO ESTÁ AHORA. El que lleva valor lo enseña detrás del punto
  * («Audio · Español 5.1»), que es lo que de verdad hace falta saber sin entrar en ningún menú.
  */
+/**
+ * LA TARJETA DE MANDOS.
+ *
+ * Una sola pieza para la tele y para el cine, con el borde de la marca y dos filas dentro:
+ * arriba los redondos —rebobinar, reproducir en degradado, adelantar, volumen y el tiempo—,
+ * y debajo las pastillas con lo que se puede elegir. Lo de arriba del todo lo pone cada
+ * pantalla: la ficha del canal en la tele, nada en el cine.
+ */
 @Composable
-private fun Mando(icono: String, que: String, valor: String?, destacado: Boolean = false, onClick: () -> Unit) {
-    val tinta = Color.White
+private fun TarjetaDeMandos(
+    e: EstadoDirecto,
+    a: AccionesDirecto,
+    arriba: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(12.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color(0xE60B0B12))
+            .border(1.dp, JfGradient, RoundedCornerShape(24.dp))
+            .padding(horizontal = 14.dp, vertical = 13.dp)
+    ) {
+        arriba()
+
+        // La barra de avance: en el cine se mueve, en directo solo marca que vas en vivo
+        if (!e.esDirecto) {
+            Spacer(Modifier.height(6.dp))
+            BarraDeAvance(e, a.buscar)
+        } else {
+            Spacer(Modifier.height(11.dp))
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(JfGradient))
+        }
+
+        Spacer(Modifier.height(11.dp))
+        // Fila de arriba: los redondos
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            if (!e.esDirecto) Redondo(Icons.Rounded.Replay10, "Atrás 10 s", onClick = a.atras)
+            Redondo(
+                if (e.reproduciendo) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                if (e.reproduciendo) "Pausa" else "Reproducir",
+                grande = true, onClick = a.play
+            )
+            if (!e.esDirecto) Redondo(Icons.Rounded.Forward10, "Adelante 10 s", onClick = a.adelante)
+            Redondo(Icons.Rounded.VolumeUp, "Volumen", onClick = {})
+            Slider(
+                value = e.volumen,
+                onValueChange = a.volumen,
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = JfBlue,
+                    inactiveTrackColor = Color(0x38FFFFFF)
+                ),
+                modifier = Modifier.width(118.dp).height(20.dp)
+            )
+            Spacer(Modifier.width(2.dp))
+            Text(
+                if (e.esDirecto) e.hora else "${reloj(e.posicionMs)} / ${reloj(e.duracionMs)}",
+                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.width(4.dp))
+            if (e.esDirecto) EnVivo()
+        }
+
+        Spacer(Modifier.height(10.dp))
+        // Fila de abajo: las pastillas
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Redondo(
+                if (e.favorito) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                "Favorito", encendido = e.favorito, onClick = a.favorito
+            )
+            Pastilla(Icons.Rounded.MusicNote, "Audio", e.audio, e.panel == "audio", a.audio)
+            Pastilla(Icons.Rounded.Subtitles, "Subtítulos", e.subtitulos, e.panel == "subs", a.subtitulos)
+            if (e.esDirecto) {
+                Pastilla(Icons.Rounded.FormatListBulleted, "Canales", null, e.listaVisible, a.lista)
+                Pastilla(Icons.Rounded.SwapHoriz, "Formato", e.formato, false, a.formato)
+            } else {
+                Pastilla(Icons.Rounded.Speed, velocidadComoTexto(e.velocidad), null, e.panel == "velocidad", a.formato)
+            }
+            Pastilla(Icons.Rounded.Info, "Información", null, e.panel == "datos", a.datos)
+            Redondo(Icons.Rounded.Fullscreen, "Encaje de la imagen", onClick = a.imagen)
+        }
+
+        if (e.esDirecto) {
+            Spacer(Modifier.height(8.dp))
+            Text("Teclea un número para ir a ese canal", color = JfMuted, fontSize = 11.sp)
+        }
+    }
+}
+
+/** Un botón redondo. El de reproducir va más grande y con el degradado de la marca. */
+@Composable
+private fun Redondo(
+    icono: androidx.compose.ui.graphics.vector.ImageVector,
+    descripcion: String,
+    grande: Boolean = false,
+    encendido: Boolean = false,
+    onClick: () -> Unit
+) {
+    val lado = if (grande) 52.dp else 42.dp
+    Box(
+        Modifier.size(lado).clip(CircleShape)
+            .then(
+                when {
+                    grande -> Modifier.background(JfGradient)
+                    encendido -> Modifier.background(JfBlue.copy(alpha = 0.25f))
+                    else -> Modifier.background(Color(0x1FFFFFFF))
+                }
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icono, descripcion,
+            tint = if (encendido && !grande) JfBlue else Color.White,
+            modifier = Modifier.size(if (grande) 26.dp else 21.dp)
+        )
+    }
+}
+
+/** Una pastilla: icono, qué hace y, si lo tiene, cómo está ahora («Audio · Español 5.1»). */
+@Composable
+private fun Pastilla(
+    icono: androidx.compose.ui.graphics.vector.ImageVector,
+    que: String,
+    valor: String?,
+    abierta: Boolean,
+    onClick: () -> Unit
+) {
     Row(
-        Modifier.clip(RoundedCornerShape(10.dp))
-            .then(if (destacado) Modifier.background(JfGradient) else Modifier.background(JfSurface2))
+        Modifier.height(42.dp).clip(RoundedCornerShape(50))
+            .then(if (abierta) Modifier.background(JfGradient) else Modifier.background(Color(0x1FFFFFFF)))
             .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 9.dp),
+            .padding(horizontal = 15.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(icono, fontSize = 14.sp, color = tinta)
-        Spacer(Modifier.width(7.dp))
-        Text(que, color = tinta, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Icon(icono, que, tint = Color.White, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(que, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
         if (!valor.isNullOrBlank()) {
             Text(
-                " · $valor",
-                color = Color(0xCCFFFFFF),
-                fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                " · $valor", color = Color(0xB3FFFFFF), fontSize = 13.5.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+/** La marca de «en vivo»: el puntito y el borde en el azul de Jellyfin. */
+@Composable
+private fun EnVivo() {
+    Row(
+        Modifier.height(36.dp).clip(RoundedCornerShape(50))
+            .background(JfBlue.copy(alpha = 0.14f))
+            .border(1.dp, JfBlue.copy(alpha = 0.6f), RoundedCornerShape(50))
+            .padding(horizontal = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(JfBlue))
+        Spacer(Modifier.width(7.dp))
+        Text("En vivo", color = JfBlue, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -422,29 +584,15 @@ fun MandosDeCine(e: EstadoDirecto, a: AccionesDirecto) {
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xA6000000), Color(0xF2000000))))
-                    .padding(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 14.dp)
+            TarjetaDeMandos(e, a) {}
+        }
+        if (e.aviso.isNotBlank()) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 215.dp, start = 22.dp, end = 22.dp)
+                    .clip(RoundedCornerShape(14.dp)).background(JfSurface)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                BarraDeAvance(e, a.buscar)
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Mando(if (e.reproduciendo) "⏸" else "▶", if (e.reproduciendo) "Pausa" else "Seguir", null, onClick = a.play)
-                    Text(
-                        "${reloj(e.posicionMs)} / ${reloj(e.duracionMs)}",
-                        color = JfMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                    Mando("🔊", "Audio", e.audio, destacado = e.panel == "audio", onClick = a.audio)
-                    Mando("💬", "Subtítulos", e.subtitulos, destacado = e.panel == "subs", onClick = a.subtitulos)
-                    Mando("⏱", "Velocidad", velocidadComoTexto(e.velocidad), destacado = e.panel == "velocidad", onClick = a.formato)
-                    Mando("⤢", "Imagen", null, onClick = a.imagen)
-                    Mando("ℹ", "Datos", null, destacado = e.panel == "datos", onClick = a.datos)
-                }
+                Text(e.aviso, color = Color.White, fontSize = 13.sp, lineHeight = 18.sp)
             }
         }
     }

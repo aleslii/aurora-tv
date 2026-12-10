@@ -223,6 +223,9 @@ class PlayerActivity : ComponentActivity() {
                             muestraMandos()
                         },
                         buscar = { ms -> player?.seekTo(ms); muestraMandos() },
+                        atras = { player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) }; muestraMandos() },
+                        adelante = { player?.let { it.seekTo(it.currentPosition + 10_000) }; muestraMandos() },
+                        volumen = { v -> ponVolumen(v) },
                         elige = { id -> elige(id) },
                         pantalla = { cambiaRelacion() },
                         audio = { abrePanel("audio") },
@@ -592,6 +595,26 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    /** El volumen del aparato, de 0 a 1: el mismo que suben y bajan las teclas de volumen. */
+    private fun ponVolumen(v: Float) {
+        val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+        val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+        am.setStreamVolume(
+            android.media.AudioManager.STREAM_MUSIC,
+            (v.coerceIn(0f, 1f) * max).toInt(),
+            0
+        )
+        ui { copy(volumen = v.coerceIn(0f, 1f)) }
+        muestraMandos()
+    }
+
+    /** Lee el volumen que tiene el aparato ahora mismo. */
+    private fun volumenDelAparato(): Float {
+        val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+        val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        return am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / max
+    }
+
     /** Marca o desmarca el canal como favorito en Jellyfin. */
     private fun marcaFavorito() {
         val id = itemId ?: return
@@ -609,7 +632,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** Saca los mandos y el rótulo de estado, y los esconde solos a los 6 segundos. */
     private fun muestraMandos(ocultarEn: Long = 6000) {
-        ui { copy(visible = true) }
+        ui { copy(visible = true, volumen = volumenDelAparato()) }
         actualizaEstado()
         ocultarJob?.cancel()
         if (ocultarEn <= 0) return
