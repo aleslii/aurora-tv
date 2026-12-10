@@ -63,8 +63,12 @@ object Memoria {
      */
     val categoriaTv = HashMap<String, String>()
 
+    /** El canal que estaba elegido en cada categoría de TV, para encontrarlo al volver. */
+    val canalTv = HashMap<String, String>()
+
     fun limpiar() {
         categoriaTv.clear()
+        canalTv.clear()
         listas.clear()
         scroll.clear()
         filtros.clear()

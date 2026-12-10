@@ -162,6 +162,9 @@ fun PantallaDeTv(
 
     fun arranca(c: Item?) {
         val canal = c ?: return
+        // Una carpeta (la puerta del PIN de adultos: «Teclado», «QR»…) no se reproduce: se abre
+        // en su pantalla de siempre
+        if (canal.isBrowsable) { onCanal(canal); return }
         problema = ""
         tareas.launch {
             runCatching {
@@ -232,9 +235,21 @@ fun PantallaDeTv(
         if (busca.isBlank()) l else l.filter { it.name.contains(busca.trim(), ignoreCase = true) }
     }
     // Si no has tocado nada todavía, el visor enseña el primero de la categoría
-    LaunchedEffect(filtrados) { if (elegido == null) elegido = filtrados.firstOrNull() }
+    LaunchedEffect(filtrados) {
+        if (elegido == null) {
+            // Al volver de otra pantalla, el canal que se tenía elegido en esta categoría
+            elegido = categoriaId?.let { k -> Memoria.canalTv[k] }
+                ?.let { id -> filtrados.firstOrNull { it.id == id } }
+                ?: filtrados.firstOrNull()
+        }
+    }
     // Cambiar de canal con el visor encendido zapea de verdad, sin tocar nada más
-    LaunchedEffect(elegido?.id) { if (enMarcha) arranca(elegido) }
+    LaunchedEffect(elegido?.id) {
+        val k = categoriaId
+        val e = elegido
+        if (k != null && e != null && !e.isBrowsable) Memoria.canalTv[k] = e.id
+        if (enMarcha) arranca(e)
+    }
 
     // Las letras de esta pantalla no crecen con el tamaño de letra del sistema: así los
     // canales, la categoría y el buscador caben siempre
@@ -380,7 +395,7 @@ fun PantallaDeTv(
                                         api = api,
                                         c = c,
                                         puesto = c.id == elegido?.id,
-                                        onElegir = { elegido = c; favorito = c.favorite },
+                                        onElegir = { if (c.isBrowsable) onCanal(c) else { elegido = c; favorito = c.favorite } },
                                         onVer = {
                                             // Con el visor encendido, cambiar de canal ya lo arranca
                                             // el efecto de abajo: pedirlo dos veces era el retraso
