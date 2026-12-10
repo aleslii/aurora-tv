@@ -190,6 +190,8 @@ object Motor {
     /** Un canal se pide con un objetivo de retardo bajo y se puede acelerar un 2 % para no cortar. */
     fun item(url: String, live: Boolean): MediaItem {
         val b = MediaItem.Builder().setUri(url)
+        // Una lista HLS se declara como tal: así no se adivina por los bytes si la dirección lleva parámetros
+        if (url.substringBefore("?").endsWith(".m3u8", ignoreCase = true)) b.setMimeType(MimeTypes.APPLICATION_M3U8)
         if (live) b.setLiveConfiguration(
             MediaItem.LiveConfiguration.Builder()
                 .setTargetOffsetMs(8_000)

@@ -352,7 +352,7 @@ private fun CartelDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirec
 
         // Primera fila de botones
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -366,7 +366,7 @@ private fun CartelDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirec
 
         // Segunda fila
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -401,7 +401,7 @@ private fun ChipDeTv(
                 RoundedCornerShape(50)
             )
             .clickable(onClick = onClick)
-            .padding(start = 11.dp, end = if (despliega) 8.dp else 13.dp),
+            .padding(start = 10.dp, end = if (despliega) 7.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {

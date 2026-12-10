@@ -80,6 +80,24 @@ object Compatibilidad {
         return null
     }
 
+    /**
+     * DECISIÓN INICIAL, al instante: con los códecs que el servidor ya sacó con ffprobe y que
+     * vienen en la propia respuesta de «playbackInfo» (no cuesta ni una petición más, está en
+     * la mano antes de abrir el canal). Si el audio o el vídeo es de los que no van bien dentro
+     * de un HLS, el canal arranca ya en TS; si no, en HLS. La ficha puede estar vieja, por eso
+     * solo se usa para elegir por dónde EMPEZAR: lo que de verdad se mide en el reproductor
+     * (error, imagen, sonido) sigue mandando después.
+     * Devuelve el motivo para empezar en TS, o null para empezar en HLS.
+     */
+    fun tsPorFicha(ms: MediaSource?): String? {
+        ms ?: return null
+        val a = (ms.audioCodec ?: "").lowercase().let { if (it == "dca") "dts" else it }
+        val v = (ms.videoCodec ?: "").lowercase()
+        if (a.isNotEmpty() && a in AUDIOS_QUE_NO_VAN_EN_HLS) return "audio ${a.uppercase()}"
+        if (v.isNotEmpty() && v in VIDEOS_QUE_NO_VAN_EN_HLS) return "vídeo ${v.uppercase()}"
+        return null
+    }
+
     /** ¿Este audio es de los que solo saca adelante FFmpeg? (para explicarlo, no para cambiar) */
     fun necesitaFfmpeg(audio: Format?): Boolean = corto(audio) in SOLO_CON_FFMPEG
 

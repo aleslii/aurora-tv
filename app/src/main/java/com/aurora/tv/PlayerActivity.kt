@@ -215,6 +215,13 @@ class PlayerActivity : ComponentActivity() {
         val mandos = ComposeView(this).apply {
             setContent {
                 AuroraTheme {
+                  // La letra de los mandos no crece con el tamaño de letra del sistema:
+                  // así ninguna pastilla se queda cortada
+                  val densidad = androidx.compose.ui.platform.LocalDensity.current
+                  androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides
+                        androidx.compose.ui.unit.Density(densidad.density, 1f)
+                  ) {
                     val acciones = AccionesDirecto(
                         canal = { n -> zapeaA(n) },
                         play = {
@@ -244,6 +251,7 @@ class PlayerActivity : ComponentActivity() {
                         onCerrar = { ui { copy(panel = "") } },
                         aLaIzquierda = live
                     )
+                  }
                 }
             }
         }
@@ -361,13 +369,11 @@ class PlayerActivity : ComponentActivity() {
         // formato equivocado. Solo cuenta lo que funcionó la última vez en ESTE canal; si no
         // hay antecedente, se arranca en HLS (es lo que antes da imagen) y se mide sobre la
         // marcha: la lista .m3u8 en paralelo, la imagen y el sonido de verdad.
-        val hlsPrimero = Formatos.preferido(itemId) != "TS"
+        val hlsPrimero = Formatos.preferido(itemId)?.let { it != "TS" }
+            ?: (Compatibilidad.tsPorFicha(currentSource) == null)
         intentos = if (live) Stream.intentos(url, hlsPrimero = hlsPrimero) else listOf(url)
         intento = 0
         poner(intentos.first())
-        // No se espera a nada: el canal ya está arrancando y, en paralelo, se leen los primeros
-        // bytes de su lista HLS. Si no cumple el estándar o recorta el audio, salto al TS ya.
-        revisaHlsEnParalelo()
         if (!live && startMs > 0) p.seekTo(startMs)
         p.playWhenReady = true
 
@@ -426,21 +432,6 @@ class PlayerActivity : ComponentActivity() {
                     delay(a.segundos.coerceIn(4, 60) * 1000L)
                     if (ui.value.aviso == a.texto) ui { copy(aviso = "") }
                 }
-            }
-        }
-    }
-
-    /** Revisión del .m3u8 mientras ya se está reproduciendo: decide en unos 200 ms. */
-    private fun revisaHlsEnParalelo() {
-        if (!live || intentos.size < 2) return
-        val url = intentos.getOrNull(intento) ?: return
-        if (Stream.formato(url) != "HLS") return
-        lifecycleScope.launch {
-            val r = Hls.revisa(url)
-            val motivo = Hls.motivoParaIrseATs(r) ?: return@launch
-            // Si sigue en HLS (no ha cambiado ya por otro motivo), se salta al TS en el acto
-            if (Stream.formato(intentos.getOrNull(intento) ?: "") == "HLS") {
-                cambiaDeFormato(null, motivo)
             }
         }
     }
@@ -585,13 +576,16 @@ class PlayerActivity : ComponentActivity() {
             itemId = c.id
             titulo = c.name
             // Cada canal empieza de cero: su formato recordado, sus medidas y sus contadores
-            intentos = Stream.intentos(url, hlsPrimero = Formatos.preferido(c.id) != "TS")
+            intentos = Stream.intentos(
+                url,
+                hlsPrimero = Formatos.preferido(c.id)?.let { it != "TS" }
+                    ?: (Compatibilidad.tsPorFicha(ms) == null)
+            )
             intento = 0
             reconexiones = 0
             cambiosDeFormato = 0
             poner(intentos.first())
             player?.playWhenReady = true
-            revisaHlsEnParalelo()
             actualizaEstado()
         }
     }

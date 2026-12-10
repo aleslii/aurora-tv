@@ -76,6 +76,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.aurora.tv.Compatibilidad
 import com.aurora.tv.Item
 import com.aurora.tv.JellyfinApi
 import com.aurora.tv.Motor
@@ -169,7 +170,8 @@ fun PantallaDeTv(
                     (ms.protocol ?: "").equals("Http", true) && it.startsWith("http")
                 }
                 val base = suyo ?: api.directStreamUrl(canal.id, ms)
-                direcciones = Stream.intentos(base)
+                // La misma decisión que el reproductor grande: por los códecs del servidor (ffprobe)
+                direcciones = Stream.intentos(base, hlsPrimero = Compatibilidad.tsPorFicha(ms) == null)
                 intento = 0
                 pon(direcciones.firstOrNull() ?: base)
             }.onFailure { problema = it.message ?: "No se ha podido abrir el canal" }
@@ -179,7 +181,22 @@ fun PantallaDeTv(
     DisposableEffect(Unit) {
         val oido = object : Player.Listener {
             override fun onIsPlayingChanged(va: Boolean) { reproduciendo = va }
-            override fun onTracksChanged(t: androidx.media3.common.Tracks) { pistas++ }
+            override fun onTracksChanged(t: androidx.media3.common.Tracks) {
+                pistas++
+                // Lo que de verdad lleva el canal: si en HLS no va bien, se pasa al TS en el acto
+                val enHls = Stream.formato(direcciones.getOrNull(intento) ?: "") == "HLS"
+                if (enHls && intento + 1 < direcciones.size) {
+                    val g = t.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
+                    val audio = g?.let { gg ->
+                        (0 until gg.length).firstOrNull { gg.isTrackSelected(it) }?.let { gg.getTrackFormat(it) }
+                            ?: gg.getTrackFormat(0)
+                    }
+                    if (Compatibilidad.motivoParaPedirloEnTs(reproductor.videoFormat, audio) != null) {
+                        intento += 1
+                        pon(direcciones[intento])
+                    }
+                }
+            }
             override fun onPlayerError(e: PlaybackException) {
                 // Si el HLS no entra, se prueba con el TS, igual que hace el reproductor grande
                 if (intento + 1 < direcciones.size) {
