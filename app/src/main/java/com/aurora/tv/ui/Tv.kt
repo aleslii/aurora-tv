@@ -182,14 +182,10 @@ fun PantallaDeTv(
     LaunchedEffect(elegido?.id) { if (enMarcha) arranca(elegido) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val anchoFranja = if (maxWidth < 620.dp) (maxWidth * 0.42f).coerceAtMost(190.dp) else 240.dp
+        val estrecho = maxWidth < 620.dp
 
-        Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().weight(1f).padding(start = 10.dp, end = 10.dp)) {
-
-            // --------------------------------- el visor, centrado en el hueco que deja la franja
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val visorDeCanal: @Composable (Modifier) -> Unit = { mod ->
+            Box(mod, contentAlignment = Alignment.Center) {
                     when {
                         especial != null -> especial()
                         canales == null -> cargando()
@@ -206,15 +202,11 @@ fun PantallaDeTv(
                         )
                     }
                 }
+        }
 
-            }
-
-            if (franjaVisible && especial == null) {
-                Spacer(Modifier.width(9.dp))
-
-                // --------------------------------------- la franja de canales, estrecha, a la derecha
+        val franja: @Composable (Modifier) -> Unit = { mod ->
                 Column(
-                    Modifier.width(anchoFranja).fillMaxHeight()
+                    mod
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color(0xEB0E1017))
                         .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(14.dp))
@@ -324,15 +316,13 @@ fun PantallaDeTv(
                         }
                     }
                 }
-            }
         }
 
-        // ------------------- LA BARRA DEL REPRODUCTOR, a lo ancho de toda la pantalla
-        if (especial == null) {
+        val barra: @Composable () -> Unit = {
             Column(
                 Modifier.fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF2080910))))
-                    .padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 8.dp)
+                    .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 8.dp)
             ) {
             CartelDeTv(api, elegido, reproduciendo)
             Spacer(Modifier.height(8.dp))
@@ -393,7 +383,7 @@ fun PantallaDeTv(
                     }
                 }
             )
-            val porFila = if (maxWidth < 430.dp) 4 else botones.size
+            val porFila = if (estrecho) 4 else botones.size
             botones.chunked(porFila).forEach { fila ->
                 Row(
                     Modifier.fillMaxWidth().padding(top = 7.dp),
@@ -403,6 +393,29 @@ fun PantallaDeTv(
             }
             }
         }
+
+        if (estrecho) {
+            // Móvil en vertical: visor a todo el ancho, botonera debajo y la lista de canales
+            Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
+                if (especial != null) {
+                    visorDeCanal(Modifier.weight(1f).fillMaxWidth())
+                } else {
+                    visorDeCanal(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                    barra()
+                    if (franjaVisible) franja(Modifier.fillMaxWidth().weight(1f)) else Spacer(Modifier.weight(1f))
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 10.dp)) {
+                    visorDeCanal(Modifier.weight(1f).fillMaxHeight())
+                    if (franjaVisible && especial == null) {
+                        Spacer(Modifier.width(9.dp))
+                        franja(Modifier.width(240.dp).fillMaxHeight())
+                    }
+                }
+                if (especial == null) Box(Modifier.padding(horizontal = 10.dp)) { barra() }
+            }
         }
     }
 }
