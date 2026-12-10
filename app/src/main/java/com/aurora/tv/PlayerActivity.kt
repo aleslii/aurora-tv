@@ -374,6 +374,7 @@ class PlayerActivity : ComponentActivity() {
         intentos = if (live) Stream.intentos(url, hlsPrimero = hlsPrimero) else listOf(url)
         intento = 0
         poner(intentos.first())
+        analizaCodecs()
         if (!live && startMs > 0) p.seekTo(startMs)
         p.playWhenReady = true
 
@@ -581,6 +582,7 @@ class PlayerActivity : ComponentActivity() {
             reconexiones = 0
             cambiosDeFormato = 0
             poner(intentos.first())
+            analizaCodecs()
             player?.playWhenReady = true
             actualizaEstado()
         }
@@ -818,7 +820,6 @@ class PlayerActivity : ComponentActivity() {
         // descodifica, el HLS se queda y no se pierde tiempo en reconectar.
         val sePuede = grupos.any { g -> (0 until g.length).any { g.isTrackSupported(it) } }
         if (sePuede) return
-        if (enHls && cambiaDeFormato(null, "el audio que declara el HLS no se puede descodificar")) return
         sinSonido()
     }
 
@@ -878,7 +879,6 @@ class PlayerActivity : ComponentActivity() {
                 // Hay imagen pero no entra sonido: en HLS se salta al TS; en TS se dice por qué
                 if (!avisoSinSonido && elSonidoNoArranca(ahora)) {
                     val enHls = Stream.formato(intentos.getOrNull(intento) ?: "") == "HLS"
-                    if (enHls && cambiaDeFormato(null, "el HLS no da sonido")) continue
                     sinSonido()
                 }
 
@@ -1026,6 +1026,22 @@ class PlayerActivity : ComponentActivity() {
      * la información de códecs o porque no arrancaba; con error, solo para los fallos que se
      * arreglan cambiando de formato (los de red no: ahí cambiar no sirve de nada).
      */
+    /**
+     * Analizador corto de códecs: en paralelo al arranque en HLS lee las tablas del propio flujo.
+     * Si trae un códec que el HLS no lleva bien, corta el HLS y pasa a TS en el acto. Es la
+     * ÚNICA decisión por códecs; lo demás es que el HLS no arranque o falle de verdad.
+     */
+    private fun analizaCodecs() {
+        if (!live) return
+        val esta = intentos.getOrNull(intento) ?: return
+        if (Stream.formato(esta) != "HLS") return
+        val id = itemId
+        lifecycleScope.launch {
+            val motivo = Hls.motivoPorCodecs(esta) ?: return@launch
+            if (id == itemId && intentos.getOrNull(intento) == esta) cambiaDeFormato(null, motivo)
+        }
+    }
+
     private fun cambiaDeFormato(error: PlaybackException?, motivo: String): Boolean {
         if (intento + 1 >= intentos.size) return false
         if (error != null) {

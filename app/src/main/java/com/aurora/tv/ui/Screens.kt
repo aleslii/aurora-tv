@@ -793,7 +793,10 @@ fun Browser(
     val path = rememberSaveable(
         root.id,
         saver = listSaver<SnapshotStateList<Item>, Item>(save = { it.toList() }, restore = { it.toMutableStateList() })
-    ) { mutableStateListOf<Item>() }
+    ) { (Memoria.rutas[root.id] ?: emptyList()).toMutableStateList() }
+    // Al abrir un canal esta pantalla se deshace entera: la carpeta en la que se estaba
+    // (Liga, Deportes…) se guarda al salir para volver exactamente a ella.
+    DisposableEffect(root.id) { onDispose { Memoria.rutas[root.id] = path.toList() } }
     var todo by rememberSaveable(root.id) { mutableStateOf(false) }
     val current = path.lastOrNull() ?: root
     // La carpeta recuerda sus filtros; la lista se guarda además por el orden pedido, porque

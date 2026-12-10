@@ -176,7 +176,21 @@ fun PantallaDeTv(
                 // La norma: HLS primero y TS solo si falla
                 direcciones = Stream.intentos(base)
                 intento = 0
-                pon(direcciones.firstOrNull() ?: base)
+                val primera = direcciones.firstOrNull() ?: base
+                pon(primera)
+                // Analizador corto en paralelo: si el flujo lleva un códec que el HLS no sabe
+                // llevar, se corta el HLS y se pasa a TS en el acto
+                if (direcciones.size > 1 && Stream.formato(primera) == "HLS") {
+                    tareas.launch {
+                        val motivo = Hls.motivoPorCodecs(primera)
+                        if (motivo != null && direcciones.getOrNull(intento) == primera &&
+                            intento + 1 < direcciones.size
+                        ) {
+                            intento += 1
+                            pon(direcciones[intento])
+                        }
+                    }
+                }
             }.onFailure { problema = it.message ?: "No se ha podido abrir el canal" }
         }
     }
@@ -186,16 +200,6 @@ fun PantallaDeTv(
             override fun onIsPlayingChanged(va: Boolean) { reproduciendo = va }
             override fun onTracksChanged(t: androidx.media3.common.Tracks) {
                 pistas++
-                // Solo si NINGUNA pista de audio del HLS se puede descodificar se pasa al TS
-                val enHls = Stream.formato(direcciones.getOrNull(intento) ?: "") == "HLS"
-                if (enHls && intento + 1 < direcciones.size) {
-                    val audios = t.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-                    val sePuede = audios.any { g -> (0 until g.length).any { g.isTrackSupported(it) } }
-                    if (audios.isNotEmpty() && !sePuede) {
-                        intento += 1
-                        pon(direcciones[intento])
-                    }
-                }
             }
             override fun onPlayerError(e: PlaybackException) {
                 // Si el HLS no entra, se prueba con el TS, igual que hace el reproductor grande

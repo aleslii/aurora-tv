@@ -66,9 +66,13 @@ object Memoria {
     /** El canal que estaba elegido en cada categoría de TV, para encontrarlo al volver. */
     val canalTv = HashMap<String, String>()
 
+    /** La carpeta (p. ej. «Liga») en la que se estaba dentro de cada biblioteca. */
+    val rutas = HashMap<String, List<Item>>()
+
     fun limpiar() {
         categoriaTv.clear()
         canalTv.clear()
+        rutas.clear()
         listas.clear()
         scroll.clear()
         filtros.clear()
