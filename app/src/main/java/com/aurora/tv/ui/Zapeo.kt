@@ -47,6 +47,11 @@ import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
@@ -118,6 +123,7 @@ class AccionesDirecto(
     val volumen: (Float) -> Unit = {},
     val atras: () -> Unit = {},
     val adelante: () -> Unit = {},
+    val ventanita: () -> Unit = {},
     val audio: () -> Unit,
     val subtitulos: () -> Unit,
     val formato: () -> Unit,
@@ -233,13 +239,16 @@ fun MandosDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirecto) {
  * («Audio · Español 5.1»), que es lo que de verdad hace falta saber sin entrar en ningún menú.
  */
 /**
- * LA BARRA DE MANDOS, la de los archivos que mandaste.
+ * LA TARJETA DE MANDOS, la de la maqueta que mandaste.
  *
- * Nada de tarjeta ni de bordes: el degradado negro que sube del fondo, la línea de tiempo con
- * el degradado de Jellyfin y, debajo, una sola fila: a la izquierda reproducir, ±10 s y el
- * tiempo; a la derecha los botones sueltos, cada uno con su esquina de 10 y encendido en azul
- * cuando su panel está abierto. Lo de arriba del todo lo pone cada pantalla: la ficha del
- * canal en la tele, nada en el cine.
+ * Una pieza flotante con el borde en el degradado de la marca y, dentro:
+ *  · la línea de tiempo, con lo visto en degradado y la bolita blanca encendida;
+ *  · la fila de redondos: −10 s, reproducir en grande y en degradado, +10 s, el volumen con
+ *    su deslizador, el tiempo y, a la derecha, la pastilla «● En vivo»;
+ *  · la fila de pastillas: el corazón, Audio, Subtítulos, la velocidad (o, en la tele, los
+ *    canales y el formato del sonido), Información, la ventanita y la pantalla completa.
+ *
+ * Lo de arriba del todo lo pone cada pantalla: la ficha del canal en la tele, nada en el cine.
  */
 @Composable
 private fun TarjetaDeMandos(
@@ -248,150 +257,166 @@ private fun TarjetaDeMandos(
     arriba: @Composable ColumnScope.() -> Unit
 ) {
     Column(
-        Modifier.fillMaxWidth()
-            .background(
-                Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000), Color(0xF2000000)))
-            )
-            .padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 16.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xF00C0C14))
+            .border(1.dp, JfGradient, RoundedCornerShape(22.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         arriba()
 
-        // La línea de tiempo: en el cine se mueve, en directo solo marca que vas en vivo
-        if (!e.esDirecto) {
-            BarraDeAvance(e, a.buscar)
-        } else {
-            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(JfGradient))
-        }
+        // La línea de tiempo: en el cine se mueve, en directo marca que vas en vivo
+        BarraDeAvance(e, a.buscar)
 
         Spacer(Modifier.height(10.dp))
 
+        // Fila de redondos
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Izquierda: reproducir, ±10 s y el tiempo
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BotonIcono(
-                    if (e.reproduciendo) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    if (e.reproduciendo) "Pausa" else "Reproducir",
-                    onClick = a.play
-                )
-                if (!e.esDirecto) {
-                    BotonIcono(Icons.Rounded.Replay10, "Atrás 10 s", onClick = a.atras)
-                    BotonIcono(Icons.Rounded.Forward10, "Adelante 10 s", onClick = a.adelante)
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (e.esDirecto) e.hora else "${reloj(e.posicionMs)} / ${reloj(e.duracionMs)}",
-                    color = JfMuted, fontSize = 12.sp
-                )
-                if (e.esDirecto) {
-                    Spacer(Modifier.width(10.dp))
-                    EnVivo()
-                }
-            }
+            if (!e.esDirecto) Redondo(Icons.Rounded.Replay10, "Atrás 10 s", onClick = a.atras)
+            Redondo(
+                if (e.reproduciendo) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                if (e.reproduciendo) "Pausa" else "Reproducir",
+                grande = true, onClick = a.play
+            )
+            if (!e.esDirecto) Redondo(Icons.Rounded.Forward10, "Adelante 10 s", onClick = a.adelante)
+            Redondo(Icons.Rounded.VolumeUp, "Volumen", onClick = {})
+            Slider(
+                value = e.volumen,
+                onValueChange = a.volumen,
+                colors = SliderDefaults.colors(
+                    thumbColor = Color(0xFF8FD8FF),
+                    activeTrackColor = Color(0xFFBFE6FF),
+                    inactiveTrackColor = Color(0x33FFFFFF)
+                ),
+                modifier = Modifier.width(120.dp).height(22.dp)
+            )
+            Text(
+                if (e.esDirecto) e.hora else "${reloj(e.posicionMs)} / ${reloj(e.duracionMs)}",
+                color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.width(2.dp))
+            EnVivo(e.esDirecto)
+        }
 
-            // Derecha: cada cosa en su botón, y encendido en azul el que tiene el panel abierto
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                BotonIcono(
-                    if (e.favorito) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    "Favorito", encendido = e.favorito, onClick = a.favorito
-                )
-                BotonPastilla(Icons.Rounded.MusicNote, "Audio", e.panel == "audio", a.audio)
-                BotonPastilla(Icons.Rounded.Subtitles, "Subtítulos", e.panel == "subs", a.subtitulos)
-                if (e.esDirecto) {
-                    BotonIcono(
-                        Icons.Rounded.FormatListBulleted, "Canales",
-                        encendido = e.listaVisible, onClick = a.lista
-                    )
-                    BotonIcono(Icons.Rounded.SwapHoriz, "Formato del sonido", onClick = a.formato)
-                } else {
-                    BotonPastilla(
-                        Icons.Rounded.Speed, velocidadComoTexto(e.velocidad),
-                        e.panel == "velocidad", a.formato
-                    )
-                }
-                BotonIcono(
-                    Icons.Rounded.Info, "Información técnica",
-                    encendido = e.panel == "datos", onClick = a.datos
-                )
-                BotonIcono(Icons.Rounded.Fullscreen, "Pantalla completa", onClick = a.imagen)
+        Spacer(Modifier.height(11.dp))
+
+        // Fila de pastillas
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Redondo(
+                if (e.favorito) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                "Favorito", encendido = e.favorito, onClick = a.favorito
+            )
+            Pastilla(Icons.Rounded.MusicNote, "Audio", e.panel == "audio", a.audio)
+            Pastilla(Icons.Rounded.Subtitles, "Subtítulos", e.panel == "subs", a.subtitulos)
+            if (e.esDirecto) {
+                Pastilla(Icons.Rounded.FormatListBulleted, "Canales", e.listaVisible, a.lista)
+                Pastilla(Icons.Rounded.SwapHoriz, "Formato", false, a.formato)
+            } else {
+                Pastilla(Icons.Rounded.Speed, velocidadComoTexto(e.velocidad), e.panel == "velocidad", a.formato)
             }
+            Pastilla(Icons.Rounded.Info, "Información", e.panel == "datos", a.datos)
+            IconoSuelto(Icons.Rounded.PictureInPictureAlt, "Ventanita", a.ventanita)
+            IconoSuelto(Icons.Rounded.Fullscreen, "Pantalla completa", a.imagen)
         }
     }
 }
 
-/** Un botón de icono suelto, 38 dp y esquina de 10, encendido en azul cuando está activo. */
+/** Un botón redondo. El de reproducir va más grande y con el degradado de la marca. */
 @Composable
-private fun BotonIcono(
+private fun Redondo(
     icono: androidx.compose.ui.graphics.vector.ImageVector,
     descripcion: String,
+    grande: Boolean = false,
     encendido: Boolean = false,
     onClick: () -> Unit
 ) {
+    val lado = if (grande) 54.dp else 46.dp
     Box(
-        Modifier.size(38.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (encendido) Color(0x2900A4DC) else Color.Transparent)
-            .border(
-                1.dp,
-                if (encendido) Color(0x8000A4DC) else Color.Transparent,
-                RoundedCornerShape(10.dp)
+        Modifier.size(lado).clip(CircleShape)
+            .then(
+                when {
+                    grande -> Modifier.background(JfGradient)
+                    encendido -> Modifier.background(JfBlue.copy(alpha = 0.22f))
+                    else -> Modifier.background(Color(0x1AFFFFFF))
+                }
+            )
+            .then(
+                if (grande) Modifier
+                else Modifier.border(1.dp, Color(0x1FFFFFFF), CircleShape)
             )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             icono, descripcion,
-            tint = if (encendido) Color(0xFF5CE1FF) else Color.White,
-            modifier = Modifier.size(21.dp)
+            tint = if (encendido && !grande) JfBlue else Color.White,
+            modifier = Modifier.size(if (grande) 27.dp else 22.dp)
         )
     }
 }
 
-/** El mismo botón, con su palabra al lado: Audio, Subtítulos, 1x. */
+/** Una pastilla: su icono y su palabra, con el borde fino y, si tiene el panel abierto, encendida. */
 @Composable
-private fun BotonPastilla(
+private fun Pastilla(
     icono: androidx.compose.ui.graphics.vector.ImageVector,
     texto: String,
-    encendido: Boolean,
+    abierta: Boolean,
     onClick: () -> Unit
 ) {
     Row(
-        Modifier.height(38.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (encendido) Color(0x2900A4DC) else Color.Transparent)
+        Modifier.height(46.dp).clip(RoundedCornerShape(50))
+            .background(if (abierta) JfBlue.copy(alpha = 0.22f) else Color(0x14FFFFFF))
             .border(
                 1.dp,
-                if (encendido) Color(0x8000A4DC) else Color.Transparent,
-                RoundedCornerShape(10.dp)
+                if (abierta) JfBlue.copy(alpha = 0.6f) else Color(0x1FFFFFFF),
+                RoundedCornerShape(50)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         Icon(
             icono, texto,
-            tint = if (encendido) Color(0xFF5CE1FF) else Color.White,
-            modifier = Modifier.size(18.dp)
+            tint = if (abierta) JfBlue else Color.White,
+            modifier = Modifier.size(19.dp)
         )
         Text(
             texto,
-            color = if (encendido) Color(0xFF5CE1FF) else Color.White,
-            fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            color = if (abierta) JfBlue else Color.White,
+            fontSize = 14.sp, fontWeight = FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
     }
 }
 
+/** Un icono a secas, sin nada detrás: la ventanita y la pantalla completa. */
+@Composable
+private fun IconoSuelto(
+    icono: androidx.compose.ui.graphics.vector.ImageVector,
+    descripcion: String,
+    onClick: () -> Unit
+) {
+    Box(
+        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icono, descripcion, tint = Color.White, modifier = Modifier.size(23.dp))
+    }
+}
+
 /** La marca de «en vivo»: el puntito y el borde en el azul de Jellyfin. */
 @Composable
-private fun EnVivo() {
+private fun EnVivo(activo: Boolean) {
+    if (!activo) return
     Row(
         Modifier.height(36.dp).clip(RoundedCornerShape(50))
             .background(JfBlue.copy(alpha = 0.14f))
@@ -594,17 +619,19 @@ fun MandosDeCine(e: EstadoDirecto, a: AccionesDirecto) {
 @Composable
 private fun BarraDeAvance(e: EstadoDirecto, onBuscar: (Long) -> Unit) {
     val total = e.duracionMs.coerceAtLeast(1L)
-    val fraccion = (e.posicionMs.toFloat() / total).coerceIn(0f, 1f)
+    // En directo no hay nada que buscar: la línea va entera, que es lo que significa ir en vivo.
+    val fraccion = if (e.esDirecto) 1f else (e.posicionMs.toFloat() / total).coerceIn(0f, 1f)
+    val buscar: (Long) -> Unit = if (e.esDirecto) ({ }) else onBuscar
     var ancho by remember { mutableStateOf(1) }
     Box(
         Modifier.fillMaxWidth().height(22.dp)
             .onSizeChanged { ancho = it.width.coerceAtLeast(1) }
             .pointerInput(total) {
-                detectTapGestures { p -> onBuscar((total * (p.x / ancho).coerceIn(0f, 1f)).toLong()) }
+                detectTapGestures { p -> buscar((total * (p.x / ancho).coerceIn(0f, 1f)).toLong()) }
             }
             .pointerInput(total) {
                 detectHorizontalDragGestures { cambio, _ ->
-                    onBuscar((total * (cambio.position.x / ancho).coerceIn(0f, 1f)).toLong())
+                    buscar((total * (cambio.position.x / ancho).coerceIn(0f, 1f)).toLong())
                 }
             },
         contentAlignment = Alignment.CenterStart
@@ -612,7 +639,11 @@ private fun BarraDeAvance(e: EstadoDirecto, onBuscar: (Long) -> Unit) {
         Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color(0x38FFFFFF)))
         Box(Modifier.fillMaxWidth(fraccion).height(6.dp).clip(CircleShape).background(JfGradient))
         Box(Modifier.fillMaxWidth(fraccion), contentAlignment = Alignment.CenterEnd) {
-            Box(Modifier.size(16.dp).clip(CircleShape).background(Color.White))
+            // La bolita, con su halo azul alrededor como en la maqueta
+            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(22.dp).clip(CircleShape).background(JfBlue.copy(alpha = 0.3f)))
+                Box(Modifier.size(15.dp).clip(CircleShape).background(Color.White))
+            }
         }
     }
 }

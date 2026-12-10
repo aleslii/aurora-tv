@@ -226,6 +226,7 @@ class PlayerActivity : ComponentActivity() {
                         atras = { player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) }; muestraMandos() },
                         adelante = { player?.let { it.seekTo(it.currentPosition + 10_000) }; muestraMandos() },
                         volumen = { v -> ponVolumen(v) },
+                        ventanita = { ponEnVentanita() },
                         elige = { id -> elige(id) },
                         pantalla = { cambiaRelacion() },
                         audio = { abrePanel("audio") },
@@ -596,6 +597,30 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /** El volumen del aparato, de 0 a 1: el mismo que suben y bajan las teclas de volumen. */
+    /** En la ventanita no cabe ningún mando: se quitan todos y queda solo la imagen. */
+    override fun onPictureInPictureModeChanged(
+        enVentanita: Boolean,
+        nuevaConfig: android.content.res.Configuration
+    ) {
+        super.onPictureInPictureModeChanged(enVentanita, nuevaConfig)
+        if (enVentanita) ui { copy(visible = false, listaVisible = false, panel = "") }
+    }
+
+    /** La ventanita: el vídeo se queda flotando y la aplicación se va al fondo. */
+    private fun ponEnVentanita() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return
+        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        val v = player?.videoFormat
+        val ancho = v?.width ?: 16
+        val alto = v?.height ?: 9
+        val proporcion = android.util.Rational(ancho.coerceAtLeast(1), alto.coerceAtLeast(1))
+        runCatching {
+            enterPictureInPictureMode(
+                android.app.PictureInPictureParams.Builder().setAspectRatio(proporcion).build()
+            )
+        }
+    }
+
     private fun ponVolumen(v: Float) {
         val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
         val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
