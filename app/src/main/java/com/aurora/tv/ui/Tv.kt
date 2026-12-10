@@ -77,6 +77,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.aurora.tv.Compatibilidad
 import com.aurora.tv.Hls
 import com.aurora.tv.Item
 import com.aurora.tv.JellyfinApi
@@ -175,23 +176,14 @@ fun PantallaDeTv(
                 }
                 val base = suyo ?: api.directStreamUrl(canal.id, ms)
                 // La norma: HLS primero y TS solo si falla
-                direcciones = Stream.intentos(base)
+                // HLS siempre, salvo que el ffprobe del servidor (ya viene en PlaybackInfo, sin
+                // pedir nada más al panel) diga que el canal lleva un códec que el HLS no lleva
+                direcciones = Stream.intentos(base, hlsPrimero = Compatibilidad.tsPorFicha(ms) == null)
                 intento = 0
                 val primera = direcciones.firstOrNull() ?: base
                 pon(primera)
                 // Analizador corto en paralelo: si el flujo lleva un códec que el HLS no sabe
                 // llevar, se corta el HLS y se pasa a TS en el acto
-                if (direcciones.size > 1 && Stream.formato(primera) == "HLS") {
-                    tareas.launch {
-                        val motivo = Hls.motivoPorCodecs(primera)
-                        if (motivo != null && direcciones.getOrNull(intento) == primera &&
-                            intento + 1 < direcciones.size
-                        ) {
-                            intento += 1
-                            pon(direcciones[intento])
-                        }
-                    }
-                }
             }.onFailure { problema = it.message ?: "No se ha podido abrir el canal" }
         }
     }

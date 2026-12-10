@@ -370,11 +370,10 @@ class PlayerActivity : ComponentActivity() {
         // hay antecedente, se arranca en HLS (es lo que antes da imagen) y se mide sobre la
         // marcha: la lista .m3u8 en paralelo, la imagen y el sonido de verdad.
         // La norma: HLS primero. TS solo si el HLS falla de verdad (o se eligió a mano)
-        val hlsPrimero = Formatos.preferido(itemId) != "TS"
+        val hlsPrimero = Compatibilidad.tsPorFicha(currentSource) == null
         intentos = if (live) Stream.intentos(url, hlsPrimero = hlsPrimero) else listOf(url)
         intento = 0
         poner(intentos.first())
-        analizaCodecs()
         if (!live && startMs > 0) p.seekTo(startMs)
         p.playWhenReady = true
 
@@ -577,12 +576,11 @@ class PlayerActivity : ComponentActivity() {
             itemId = c.id
             titulo = c.name
             // Cada canal empieza de cero: su formato recordado, sus medidas y sus contadores
-            intentos = Stream.intentos(url, hlsPrimero = Formatos.preferido(c.id) != "TS")
+            intentos = Stream.intentos(url, hlsPrimero = Compatibilidad.tsPorFicha(ms) == null)
             intento = 0
             reconexiones = 0
             cambiosDeFormato = 0
             poner(intentos.first())
-            analizaCodecs()
             player?.playWhenReady = true
             actualizaEstado()
         }
