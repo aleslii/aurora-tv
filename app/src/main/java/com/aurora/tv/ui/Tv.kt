@@ -208,50 +208,70 @@ fun PantallaDeTv(
                 if (especial == null) {
                     CartelDeTv(api, elegido, reproduciendo)
                     Spacer(Modifier.height(8.dp))
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Reproducir: enciende el canal AQUÍ MISMO, sin cambiar de pantalla
-                        BotonDePlay(reproduciendo) {
-                            when {
-                                !enMarcha -> arranca(elegido)
-                                reproduciendo -> reproductor.pause()
-                                else -> reproductor.play()
+                    // En vertical los botones no caben de un tirón: van en dos filas, y así
+                    // la pantalla completa no se queda nunca fuera de la vista.
+                    val botones: List<@Composable () -> Unit> = listOf(
+                        {
+                            BotonDePlay(reproduciendo) {
+                                when {
+                                    !enMarcha -> arranca(elegido)
+                                    reproduciendo -> reproductor.pause()
+                                    else -> reproductor.play()
+                                }
+                            }
+                        },
+                        {
+                            PastillaDeTv(Icons.Rounded.Subtitles, null, encendida = panel == "subs") {
+                                panel = if (panel == "subs") "" else "subs"
+                            }
+                        },
+                        {
+                            PastillaDeTv(Icons.Rounded.MusicNote, null, encendida = panel == "audio") {
+                                panel = if (panel == "audio") "" else "audio"
+                            }
+                        },
+                        {
+                            PastillaDeTv(
+                                Icons.Rounded.SwapHoriz,
+                                Stream.formato(direcciones.getOrNull(intento) ?: "").ifBlank { "HLS | TS" }
+                            ) {
+                                if (direcciones.size > 1) {
+                                    intento = (intento + 1) % direcciones.size
+                                    pon(direcciones[intento])
+                                }
+                            }
+                        },
+                        {
+                            PastillaDeTv(Icons.Rounded.Info, null, encendida = panel == "datos") {
+                                panel = if (panel == "datos") "" else "datos"
+                            }
+                        },
+                        {
+                            PastillaDeTv(Icons.Rounded.FormatListBulleted, null, encendida = franjaVisible) {
+                                franjaVisible = !franjaVisible
+                            }
+                        },
+                        {
+                            RedondoDeEstrella(favorito) {
+                                val c = elegido ?: return@RedondoDeEstrella
+                                favorito = !favorito
+                                tareas.launch { runCatching { api.marcarFavorito(c.id, favorito) } }
+                            }
+                        },
+                        {
+                            PastillaDeTv(Icons.Rounded.Fullscreen, null) {
+                                reproductor.pause()
+                                elegido?.let(onCanal)
                             }
                         }
-                        PastillaDeTv(Icons.Rounded.Subtitles, null, encendida = panel == "subs") {
-                            panel = if (panel == "subs") "" else "subs"
-                        }
-                        PastillaDeTv(Icons.Rounded.MusicNote, null, encendida = panel == "audio") {
-                            panel = if (panel == "audio") "" else "audio"
-                        }
-                        PastillaDeTv(
-                            Icons.Rounded.SwapHoriz,
-                            Stream.formato(direcciones.getOrNull(intento) ?: "").ifBlank { "HLS | TS" }
-                        ) {
-                            if (direcciones.size > 1) {
-                                intento = (intento + 1) % direcciones.size
-                                pon(direcciones[intento])
-                            }
-                        }
-                        PastillaDeTv(Icons.Rounded.Info, null, encendida = panel == "datos") {
-                            panel = if (panel == "datos") "" else "datos"
-                        }
-                        PastillaDeTv(Icons.Rounded.FormatListBulleted, null, encendida = franjaVisible) {
-                            franjaVisible = !franjaVisible
-                        }
-                        RedondoDeEstrella(favorito) {
-                            val c = elegido ?: return@RedondoDeEstrella
-                            favorito = !favorito
-                            tareas.launch { runCatching { api.marcarFavorito(c.id, favorito) } }
-                        }
-                        // Pantalla completa: se lleva el canal al reproductor grande
-                        PastillaDeTv(Icons.Rounded.Fullscreen, null) {
-                            reproductor.pause()
-                            elegido?.let(onCanal)
-                        }
+                    )
+                    val porFila = if (franjaVisible) 4 else botones.size
+                    botones.chunked(porFila).forEach { fila ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) { fila.forEach { it() } }
                     }
                     Spacer(Modifier.height(6.dp))
                 }
