@@ -1158,7 +1158,12 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
     var listasAbierto by remember { mutableStateOf(false) }
     var avisoVpn by remember { mutableStateOf(false) }
     val playFocus = remember { FocusRequester() }
-    val canal = esCanal(item)
+    // Un canal sin programa (sin EPG) no lleva «▶» en el nombre y, abierto desde fuera de la
+    // pestaña TV, tampoco viene marcado: se le reconoce por el número de canal del nombre o,
+    // en cuanto llega la fuente, porque su dirección es la de un canal del panel.
+    val canal = esCanal(item) ||
+        (item.type != "Book" && !item.isBrowsable && Regex("""^\d{1,4} · """).containsMatchIn(item.name)) ||
+        (ms?.path?.let { it.startsWith("http") && Stream.esCanal(it) } == true)
     val libro = item.type == "Book"
     // La carátula del canal y la portada del libro se ven ENTERAS, no recortadas
     val ajustar = canal || libro
