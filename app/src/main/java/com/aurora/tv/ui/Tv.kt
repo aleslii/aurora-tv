@@ -325,6 +325,7 @@ fun PantallaDeTv(
                     }
                 }
             }
+        }
 
         // ------------------- LA BARRA DEL REPRODUCTOR, a lo ancho de toda la pantalla
         if (especial == null) {
