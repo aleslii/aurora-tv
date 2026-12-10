@@ -65,6 +65,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -180,15 +181,15 @@ fun MandosDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirecto) {
             ) {
                 Text(
                     "DIRECTO",
-                    color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.6.sp,
+                    color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Black, letterSpacing = 1.4.sp,
                     modifier = Modifier.align(Alignment.CenterStart)
-                        .clip(RoundedCornerShape(7.dp)).background(JfGradient)
-                        .padding(horizontal = 11.dp, vertical = 5.dp)
+                        .clip(RoundedCornerShape(6.dp)).background(JfGradient)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
                 )
                 if (e.hora.isNotBlank()) {
                     Text(
                         e.hora,
-                        color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                        color = Color(0xE6FFFFFF), fontSize = 14.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.align(Alignment.CenterEnd)
                     )
                 }
@@ -213,11 +214,17 @@ fun MandosDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirecto) {
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             TarjetaDeMandos(e, a) {
-                e.canales.getOrNull(e.actual)?.let { c -> FichaDeCanal(api, c) }
-                    ?: Text(
-                        e.titulo, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black,
+                val canal = e.canales.getOrNull(e.actual)
+                if (canal != null) {
+                    FichaDeCanal(api, canal)
+                    Spacer(Modifier.height(9.dp))
+                } else if (e.titulo.isNotBlank()) {
+                    Text(
+                        e.titulo, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(9.dp))
+                }
             }
         }
 
@@ -257,24 +264,27 @@ private fun TarjetaDeMandos(
     arriba: @Composable ColumnScope.() -> Unit
 ) {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xF00C0C14))
-            .border(1.dp, JfGradient, RoundedCornerShape(22.dp))
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+            .shadow(22.dp, RoundedCornerShape(18.dp), ambientColor = JfPurple, spotColor = JfBlue)
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                Brush.verticalGradient(listOf(Color(0xF2121420), Color(0xF5090A10)))
+            )
+            .border(1.dp, JfGradient, RoundedCornerShape(18.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         arriba()
 
         // La línea de tiempo: en el cine se mueve, en directo marca que vas en vivo
         BarraDeAvance(e, a.buscar)
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
 
         // Fila de redondos
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             if (!e.esDirecto) Redondo(Icons.Rounded.Replay10, "Atrás 10 s", onClick = a.atras)
             Redondo(
@@ -292,23 +302,24 @@ private fun TarjetaDeMandos(
                     activeTrackColor = Color(0xFFBFE6FF),
                     inactiveTrackColor = Color(0x33FFFFFF)
                 ),
-                modifier = Modifier.width(120.dp).height(22.dp)
+                modifier = Modifier.width(84.dp).height(18.dp)
             )
             Text(
                 if (e.esDirecto) e.hora else "${reloj(e.posicionMs)} / ${reloj(e.duracionMs)}",
-                color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium
+                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                letterSpacing = 0.4.sp
             )
-            Spacer(Modifier.width(2.dp))
+            Spacer(Modifier.width(1.dp))
             EnVivo(e.esDirecto)
         }
 
-        Spacer(Modifier.height(11.dp))
+        Spacer(Modifier.height(7.dp))
 
         // Fila de pastillas
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             Redondo(
                 if (e.favorito) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -338,28 +349,40 @@ private fun Redondo(
     encendido: Boolean = false,
     onClick: () -> Unit
 ) {
-    val lado = if (grande) 54.dp else 46.dp
+    // El de reproducir lleva además su halo, que es lo que le da el aire de la maqueta
     Box(
-        Modifier.size(lado).clip(CircleShape)
-            .then(
-                when {
-                    grande -> Modifier.background(JfGradient)
-                    encendido -> Modifier.background(JfBlue.copy(alpha = 0.22f))
-                    else -> Modifier.background(Color(0x1AFFFFFF))
-                }
-            )
-            .then(
-                if (grande) Modifier
-                else Modifier.border(1.dp, Color(0x1FFFFFFF), CircleShape)
-            )
-            .clickable(onClick = onClick),
+        Modifier.size(if (grande) 44.dp else 34.dp),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            icono, descripcion,
-            tint = if (encendido && !grande) JfBlue else Color.White,
-            modifier = Modifier.size(if (grande) 27.dp else 22.dp)
-        )
+        if (grande) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(JfBlue.copy(alpha = 0.22f)))
+        }
+        Box(
+            Modifier.size(if (grande) 38.dp else 34.dp).clip(CircleShape)
+                .then(
+                    when {
+                        grande -> Modifier.background(JfGradient)
+                        encendido -> Modifier.background(JfBlue.copy(alpha = 0.22f))
+                        else -> Modifier.background(Color(0x14FFFFFF))
+                    }
+                )
+                .then(
+                    if (grande) Modifier
+                    else Modifier.border(
+                        1.dp,
+                        if (encendido) JfBlue.copy(alpha = 0.55f) else Color(0x1AFFFFFF),
+                        CircleShape
+                    )
+                )
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icono, descripcion,
+                tint = if (encendido && !grande) JfBlue else Color.White,
+                modifier = Modifier.size(if (grande) 20.dp else 17.dp)
+            )
+        }
     }
 }
 
@@ -372,27 +395,27 @@ private fun Pastilla(
     onClick: () -> Unit
 ) {
     Row(
-        Modifier.height(46.dp).clip(RoundedCornerShape(50))
-            .background(if (abierta) JfBlue.copy(alpha = 0.22f) else Color(0x14FFFFFF))
+        Modifier.height(34.dp).clip(RoundedCornerShape(50))
+            .background(if (abierta) JfBlue.copy(alpha = 0.2f) else Color(0x14FFFFFF))
             .border(
                 1.dp,
-                if (abierta) JfBlue.copy(alpha = 0.6f) else Color(0x1FFFFFFF),
+                if (abierta) JfBlue.copy(alpha = 0.55f) else Color(0x1AFFFFFF),
                 RoundedCornerShape(50)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp),
+            .padding(start = 11.dp, end = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Icon(
             icono, texto,
             tint = if (abierta) JfBlue else Color.White,
-            modifier = Modifier.size(19.dp)
+            modifier = Modifier.size(15.dp)
         )
         Text(
             texto,
             color = if (abierta) JfBlue else Color.White,
-            fontSize = 14.sp, fontWeight = FontWeight.Medium,
+            fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
     }
@@ -406,10 +429,10 @@ private fun IconoSuelto(
     onClick: () -> Unit
 ) {
     Box(
-        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+        Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icono, descripcion, tint = Color.White, modifier = Modifier.size(23.dp))
+        Icon(icono, descripcion, tint = Color(0xE6FFFFFF), modifier = Modifier.size(19.dp))
     }
 }
 
@@ -418,15 +441,15 @@ private fun IconoSuelto(
 private fun EnVivo(activo: Boolean) {
     if (!activo) return
     Row(
-        Modifier.height(36.dp).clip(RoundedCornerShape(50))
+        Modifier.height(30.dp).clip(RoundedCornerShape(50))
             .background(JfBlue.copy(alpha = 0.14f))
-            .border(1.dp, JfBlue.copy(alpha = 0.6f), RoundedCornerShape(50))
-            .padding(horizontal = 13.dp),
+            .border(1.dp, JfBlue.copy(alpha = 0.55f), RoundedCornerShape(50))
+            .padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(JfBlue))
-        Spacer(Modifier.width(7.dp))
-        Text("En vivo", color = JfBlue, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.size(6.dp).clip(CircleShape).background(JfBlue))
+        Spacer(Modifier.width(6.dp))
+        Text("En vivo", color = JfBlue, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp)
     }
 }
 
@@ -519,20 +542,19 @@ private fun FichaDeCanal(api: JellyfinApi, c: Item) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         val num = numeroDeCanal(c.name)
         if (num.isNotBlank()) {
-            Text(num, color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black)
-            Spacer(Modifier.width(14.dp))
+            Text(num, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black)
+            Spacer(Modifier.width(11.dp))
         }
-        ChipDeLogo(api, c, 72.dp, 40.dp)
-        Spacer(Modifier.width(14.dp))
+        ChipDeLogo(api, c, 54.dp, 30.dp)
+        Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 nombreDeCanal(c.name),
-                color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black,
+                color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Black,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             programaDeCanal(c.name)?.let {
-                Spacer(Modifier.height(2.dp))
-                Text(it, color = Color(0xCCFFFFFF), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(it, color = Color(0xB3FFFFFF), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -624,7 +646,7 @@ private fun BarraDeAvance(e: EstadoDirecto, onBuscar: (Long) -> Unit) {
     val buscar: (Long) -> Unit = if (e.esDirecto) ({ }) else onBuscar
     var ancho by remember { mutableStateOf(1) }
     Box(
-        Modifier.fillMaxWidth().height(22.dp)
+        Modifier.fillMaxWidth().height(18.dp)
             .onSizeChanged { ancho = it.width.coerceAtLeast(1) }
             .pointerInput(total) {
                 detectTapGestures { p -> buscar((total * (p.x / ancho).coerceIn(0f, 1f)).toLong()) }
@@ -636,13 +658,13 @@ private fun BarraDeAvance(e: EstadoDirecto, onBuscar: (Long) -> Unit) {
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color(0x38FFFFFF)))
-        Box(Modifier.fillMaxWidth(fraccion).height(6.dp).clip(CircleShape).background(JfGradient))
+        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color(0x2EFFFFFF)))
+        Box(Modifier.fillMaxWidth(fraccion).height(4.dp).clip(CircleShape).background(JfGradient))
         Box(Modifier.fillMaxWidth(fraccion), contentAlignment = Alignment.CenterEnd) {
             // La bolita, con su halo azul alrededor como en la maqueta
-            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(22.dp).clip(CircleShape).background(JfBlue.copy(alpha = 0.3f)))
-                Box(Modifier.size(15.dp).clip(CircleShape).background(Color.White))
+            Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(16.dp).clip(CircleShape).background(JfBlue.copy(alpha = 0.28f)))
+                Box(Modifier.size(11.dp).clip(CircleShape).background(Color.White))
             }
         }
     }
@@ -680,8 +702,8 @@ fun PanelFlotante(e: EstadoDirecto, onElige: (String) -> Unit, onCerrar: () -> U
     Box(Modifier.fillMaxSize().clickable(onClick = onCerrar)) {
         Column(
             Modifier.align(Alignment.BottomEnd)
-                .padding(end = 24.dp, bottom = 84.dp)
-                .width(285.dp)
+                .padding(end = 18.dp, bottom = 118.dp)
+                .width(280.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color(0xEB101218))
                 .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(14.dp))
