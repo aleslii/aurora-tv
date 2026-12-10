@@ -20,6 +20,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import com.aurora.tv.ui.AccionesDirecto
+import com.aurora.tv.ui.CuadroDeAura
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import com.aurora.tv.ui.AuroraTheme
 import com.aurora.tv.ui.EstadoDirecto
 import com.aurora.tv.ui.MandosDeCine
@@ -140,6 +144,15 @@ class PlayerActivity : ComponentActivity() {
     private var decAudio: String? = null
     private var perdidos = 0
     private var infoAbierta: AlertDialog? = null
+
+    /** Un aviso con su botón «Aceptar», dibujado por AURA (no el cuadro gris del sistema). */
+    private class Cuadro(val titulo: String, val texto: String, val alAceptar: () -> Unit)
+    private val cuadro = androidx.compose.runtime.mutableStateOf<Cuadro?>(null)
+    private fun cierraCuadro() {
+        val c = cuadro.value ?: return
+        cuadro.value = null
+        c.alAceptar()
+    }
     private var ocultarJob: Job? = null
     private var relacion = 0
 
@@ -212,6 +225,7 @@ class PlayerActivity : ComponentActivity() {
         }
         // Los mandos van dibujados con Compose ENCIMA del vídeo: es la única manera de que
         // queden como la maqueta (lista de zapeo, ficha del canal, pastillas con su valor).
+        val enTele = esTele(this)
         val mandos = ComposeView(this).apply {
             setContent {
                 AuroraTheme {
@@ -244,6 +258,11 @@ class PlayerActivity : ComponentActivity() {
                         datos = { abrePanel("datos") },
                         lista = { ui { copy(listaVisible = !listaVisible) }; muestraMandos() }
                     )
+                    // En la tele, margen de seguridad: muchos televisores recortan el borde de la imagen
+                    androidx.compose.foundation.layout.Box(
+                        if (enTele) androidx.compose.ui.Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 18.dp)
+                        else androidx.compose.ui.Modifier.fillMaxSize()
+                    ) {
                     if (live) MandosDeDirecto(api, ui.value, acciones) else MandosDeCine(ui.value, acciones)
                     PanelFlotante(
                         ui.value,
@@ -251,6 +270,8 @@ class PlayerActivity : ComponentActivity() {
                         onCerrar = { ui { copy(panel = "") } },
                         aLaIzquierda = live
                     )
+                    }
+                    cuadro.value?.let { c -> CuadroDeAura(c.titulo, c.texto) { cierraCuadro() } }
                   }
                 }
             }
@@ -317,12 +338,7 @@ class PlayerActivity : ComponentActivity() {
                 }
                 // 3) Ya no hay plan B: se avisa y se para
                 p.stop()
-                AlertDialog.Builder(this@PlayerActivity)
-                    .setTitle("Reproducción detenida")
-                    .setMessage(mensaje(error))
-                    .setPositiveButton("Aceptar") { _, _ -> finish() }
-                    .setOnCancelListener { finish() }
-                    .show()
+                cuadro.value = Cuadro("Reproducción detenida", mensaje(error)) { finish() }
             }
         })
 
@@ -420,12 +436,7 @@ class PlayerActivity : ComponentActivity() {
                     Avisos.cierra(a)
                     val estaba = player?.playWhenReady ?: false
                     player?.playWhenReady = false
-                    AlertDialog.Builder(this@PlayerActivity)
-                        .setTitle(a.titulo)
-                        .setMessage(a.texto)
-                        .setCancelable(false)
-                        .setPositiveButton("Aceptar") { _, _ -> player?.playWhenReady = estaba }
-                        .show()
+                    cuadro.value = Cuadro(a.titulo, a.texto) { player?.playWhenReady = estaba }
                 } else {
                     Avisos.cierra(a)
                     ui { copy(aviso = a.texto) }
@@ -1258,6 +1269,14 @@ class PlayerActivity : ComponentActivity() {
 
     // ===================================================================== mando
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        // Con un aviso en pantalla el mando solo sirve para aceptarlo (OK o Atrás)
+        if (cuadro.value != null) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_A -> cierraCuadro()
+            }
+            return true
+        }
         val p = player ?: return super.onKeyDown(keyCode, event)
         // Cualquier tecla de moverse saca los mandos (y en directo, les da el foco)
         // Arriba y abajo zapean; cualquier otra tecla de moverse saca los mandos
@@ -1278,9 +1297,9 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { p.playWhenReady = !p.playWhenReady; return true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { p.seekTo(p.currentPosition + 30_000); return true }
             KeyEvent.KEYCODE_MEDIA_REWIND -> { p.seekTo((p.currentPosition - 10_000).coerceAtLeast(0)); return true }
-            KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_PROG_YELLOW -> { dialogoInfo(); return true }
-            KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK, KeyEvent.KEYCODE_PROG_BLUE -> { dialogoPistas(C.TRACK_TYPE_AUDIO); return true }
-            KeyEvent.KEYCODE_CAPTIONS -> { dialogoPistas(C.TRACK_TYPE_TEXT); return true }
+            KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_PROG_YELLOW -> { muestraMandos(); abrePanel("datos"); return true }
+            KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK, KeyEvent.KEYCODE_PROG_BLUE -> { muestraMandos(); abrePanel("audio"); return true }
+            KeyEvent.KEYCODE_CAPTIONS -> { muestraMandos(); abrePanel("subs"); return true }
             KeyEvent.KEYCODE_PROG_GREEN -> { cambiaDeFormato(null, "a mano"); return true }
             KeyEvent.KEYCODE_PROG_RED -> { reconectar("a mano"); return true }
         }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Banner de Android TV (320x180) -->
+<!-- Banner de Android TV / Google TV (320x180): el símbolo y el nombre «AURA» -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
@@ -7,5 +7,6 @@
             <size android:width="320dp" android:height="180dp" />
         </shape>
     </item>
-    <item android:drawable="@drawable/ic_launcher_foreground" android:gravity="center" android:width="140dp" android:height="140dp" />
+    <item android:drawable="@drawable/ic_launcher_foreground" android:gravity="left|center_vertical" android:left="6dp" android:width="140dp" android:height="140dp" />
+    <item android:drawable="@drawable/banner_nombre" />
 </layer-list>

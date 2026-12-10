@@ -49,6 +49,11 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -352,7 +357,7 @@ private fun CartelDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirec
 
         // Primera fila de botones
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().filaQueDesliza(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -366,7 +371,7 @@ private fun CartelDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirec
 
         // Segunda fila
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().filaQueDesliza(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -476,7 +481,7 @@ private fun TarjetaDeMandos(
 
         // Fila de redondos
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().filaQueDesliza(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -523,7 +528,7 @@ private fun TarjetaDeMandos(
 
         // Fila de pastillas
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().filaQueDesliza(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -1016,4 +1021,82 @@ private fun FilaDeOpcion(o: Opcion, onClick: () -> Unit) {
             )
         }
     }
+}
+
+
+/**
+ * Aviso propio de AURA dentro del reproductor (sustituye al cuadro gris del sistema, que en
+ * Fire TV rompía el tema oscuro y no dejaba ver qué botón estaba enfocado). Un solo botón,
+ * siempre resaltado: con el mando se acepta con OK o con Atrás.
+ */
+@Composable
+fun CuadroDeAura(titulo: String, texto: String, onAceptar: () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(Color(0xCC000000))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier.padding(24.dp).widthIn(max = 460.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFF16181F))
+                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                .padding(22.dp)
+        ) {
+            if (titulo.isNotBlank()) {
+                Text(titulo, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                Spacer(Modifier.height(10.dp))
+            }
+            Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                Text(texto, color = Color(0xFFD5D9E2), fontSize = 14.sp, lineHeight = 20.sp)
+            }
+            Spacer(Modifier.height(18.dp))
+            Box(
+                Modifier.align(Alignment.End)
+                    .clip(RoundedCornerShape(50))
+                    .background(JfGradient)
+                    .border(2.dp, Color.White, RoundedCornerShape(50))
+                    .clickable(onClick = onAceptar)
+                    .padding(horizontal = 26.dp, vertical = 10.dp)
+            ) { Text("Aceptar", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+
+/**
+ * Fila de botones que se desliza con el dedo. Cuando quedan botones escondidos a la derecha
+ * (o a la izquierda) se difumina ese borde y se pinta una flechita: así se ve que hay más.
+ */
+fun Modifier.filaQueDesliza(): Modifier = this.composed {
+    val estado = rememberScrollState()
+    Modifier.drawWithContent {
+        drawContent()
+        val ancho = 34.dp.toPx()
+        val fondo = Color(0xF2101218)
+        fun flecha(x: Float, haciaDerecha: Boolean) {
+            val m = size.height / 2
+            val t = 5.dp.toPx()
+            val d = if (haciaDerecha) 1f else -1f
+            val trazo = androidx.compose.ui.graphics.Path().apply {
+                moveTo(x - d * t / 2, m - t); lineTo(x + d * t / 2, m); lineTo(x - d * t / 2, m + t)
+            }
+            drawPath(trazo, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
+        if (estado.canScrollForward) {
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Transparent, fondo), startX = size.width - ancho, endX = size.width),
+                topLeft = androidx.compose.ui.geometry.Offset(size.width - ancho, 0f),
+                size = androidx.compose.ui.geometry.Size(ancho, size.height)
+            )
+            flecha(size.width - 8.dp.toPx(), true)
+        }
+        if (estado.canScrollBackward) {
+            drawRect(
+                Brush.horizontalGradient(listOf(fondo, Color.Transparent), startX = 0f, endX = ancho),
+                size = androidx.compose.ui.geometry.Size(ancho, size.height)
+            )
+            flecha(8.dp.toPx(), false)
+        }
+    }.horizontalScroll(estado)
 }
