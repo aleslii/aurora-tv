@@ -100,6 +100,7 @@ import com.aurora.tv.M3uChannel
 import com.aurora.tv.MediaSource
 import com.aurora.tv.PlayerActivity
 import com.aurora.tv.Prefs
+import com.aurora.tv.Stream
 import com.aurora.tv.Vpn
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -115,7 +116,11 @@ suspend fun playItem(
     item: Item,
     fromStart: Boolean,
     onProblem: (String) -> Unit,
-    live: Boolean = item.type == "TvChannel",
+    // Los canales del panel NO llegan como «TvChannel»: el plugin los publica como películas.
+    // Mirando solo el tipo, un canal entraba al reproductor como si fuera una peli, se quedaba
+    // sin el motor de directo Y encima salían a la vez los mandos del reproductor y los de
+    // AURA, uno encima de otro. Por eso se mira si es canal de verdad.
+    live: Boolean = esCanal(item),
     /** El nombre de la categoría del canal, para enseñarlo en la lista de zapeo. */
     categoria: String = ""
 ) {
@@ -131,12 +136,15 @@ suspend fun playItem(
         // Canales en .strm: la dirección original se abre tal cual, sin pasar por el servidor
         val remote = ms.path?.takeIf { (ms.protocol ?: "").equals("Http", true) && (it.startsWith("http://") || it.startsWith("https://")) }
         val url = remote ?: api.directStreamUrl(item.id, ms)
+        // Red de seguridad: si la dirección es la de un canal del panel (…/14545.m3u8) es
+        // directo, venga el elemento de donde venga.
+        val directo = live || Stream.esCanal(url)
         PlayerActivity.start(
-            ctx, url, title, item.id, live = live,
-            startMs = if (fromStart || live) 0L else item.resumeTicks / 10_000,
+            ctx, url, title, item.id, live = directo,
+            startMs = if (fromStart || directo) 0L else item.resumeTicks / 10_000,
             // Con la categoría del canal, el reproductor puede cargar sus vecinos y zapear
-            padreId = if (live) item.parentId else null,
-            categoria = if (live) categoria else ""
+            padreId = if (directo) item.parentId else null,
+            categoria = if (directo) categoria else ""
         )
     } catch (e: Exception) {
         onProblem(e.message ?: "No se ha podido abrir.")

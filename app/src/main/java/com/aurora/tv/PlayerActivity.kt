@@ -22,7 +22,11 @@ import androidx.compose.ui.platform.ComposeView
 import com.aurora.tv.ui.AccionesDirecto
 import com.aurora.tv.ui.AuroraTheme
 import com.aurora.tv.ui.EstadoDirecto
+import com.aurora.tv.ui.MandosDeCine
 import com.aurora.tv.ui.MandosDeDirecto
+import com.aurora.tv.ui.Opcion
+import com.aurora.tv.ui.PanelFlotante
+import com.aurora.tv.ui.velocidadComoTexto
 import com.aurora.tv.ui.nombreDeCanal
 import com.aurora.tv.ui.numeroDeCanal
 import androidx.media3.common.C
@@ -195,7 +199,8 @@ class PlayerActivity : ComponentActivity() {
             this.player = p
             // En directo mandan los botones de AURA, que van abajo; en películas se deja además
             // la barra de avance del reproductor para poder moverse por el vídeo.
-            useController = !live
+            // Los mandos los dibuja AURA (ver ui/Zapeo.kt): los del reproductor estorban
+            useController = false
             setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             setShowSubtitleButton(true)
@@ -210,19 +215,26 @@ class PlayerActivity : ComponentActivity() {
         val mandos = ComposeView(this).apply {
             setContent {
                 AuroraTheme {
-                    MandosDeDirecto(
-                        api, ui.value,
-                        AccionesDirecto(
-                            canal = { n -> zapeaA(n) },
-                            audio = { dialogoPistas(C.TRACK_TYPE_AUDIO) },
-                            subtitulos = { dialogoPistas(C.TRACK_TYPE_TEXT) },
-                            formato = { if (!cambiaDeFormato(null, "a mano")) reconectarMismoFormato() },
-                            imagen = { cambiaRelacion() },
-                            favorito = { marcaFavorito() },
-                            datos = { dialogoInfo() },
-                            lista = { ui { copy(listaVisible = !listaVisible) }; muestraMandos() }
-                        )
+                    val acciones = AccionesDirecto(
+                        canal = { n -> zapeaA(n) },
+                        play = {
+                            player?.let { it.playWhenReady = !it.playWhenReady }
+                            ui { copy(reproduciendo = player?.playWhenReady ?: true) }
+                            muestraMandos()
+                        },
+                        buscar = { ms -> player?.seekTo(ms); muestraMandos() },
+                        elige = { id -> elige(id) },
+                        pantalla = { cambiaRelacion() },
+                        audio = { abrePanel("audio") },
+                        subtitulos = { abrePanel("subs") },
+                        formato = { if (live) { if (!cambiaDeFormato(null, "a mano")) reconectarMismoFormato() } else abrePanel("velocidad") },
+                        imagen = { cambiaRelacion() },
+                        favorito = { marcaFavorito() },
+                        datos = { abrePanel("datos") },
+                        lista = { ui { copy(listaVisible = !listaVisible) }; muestraMandos() }
                     )
+                    if (live) MandosDeDirecto(api, ui.value, acciones) else MandosDeCine(ui.value, acciones)
+                    PanelFlotante(ui.value, onElige = { elige(it) }, onCerrar = { ui { copy(panel = "") } })
                 }
             }
         }
@@ -231,19 +243,21 @@ class PlayerActivity : ComponentActivity() {
         raiz.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         raiz.addView(mandos, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(raiz)
-        ui { copy(titulo = titulo) }
+        ui { copy(titulo = titulo, esDirecto = live) }
 
         if (live) {
             // Un toque en la imagen saca o quita los mandos
-            view.setOnClickListener { if (ui.value.visible) ocultaMandos() else muestraMandos() }
-            view.isClickable = true
             cargaLosCanales()
-        } else {
-            // En películas los mandos de AURA acompañan a la barra del reproductor
-            view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visible ->
-                if (visible == View.VISIBLE) muestraMandos(0) else ocultaMandos()
-            })
         }
+        // Un toque en la imagen saca o quita los mandos (y cierra el panel si hay uno abierto)
+        view.setOnClickListener {
+            when {
+                ui.value.panel.isNotBlank() -> ui { copy(panel = "") }
+                ui.value.visible -> ocultaMandos()
+                else -> muestraMandos()
+            }
+        }
+        view.isClickable = true
 
         p.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -420,6 +434,93 @@ class PlayerActivity : ComponentActivity() {
                 cambiaDeFormato(null, motivo)
             }
         }
+    }
+
+    // ===================================================================== paneles flotantes
+    /**
+     * Abre el panel de audio, subtítulos, velocidad o datos. Lo que hay dentro se arma aquí,
+     * con las pistas que el flujo está dando AHORA, y se pinta en ui/Zapeo.kt.
+     */
+    private fun abrePanel(cual: String) {
+        muestraMandos(0)
+        val p = player
+        val opciones = ArrayList<Opcion>()
+        when (cual) {
+            "audio" -> p?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_AUDIO }?.forEach { g ->
+                for (i in 0 until g.length) {
+                    val f = g.getTrackFormat(i)
+                    opciones.add(
+                        Opcion(
+                            id = "a:${p.currentTracks.groups.indexOf(g)}:$i",
+                            texto = listOfNotNull(
+                                Motor.idioma(f).ifBlank { null },
+                                if (f.channelCount > 0) Motor.canales(f.channelCount) else null,
+                                f.label,
+                                if (f.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO != 0) "audiodescripción" else null,
+                                if (f.roleFlags and C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND != 0) "para sordos" else null
+                            ).joinToString(" · ").ifBlank { "Pista ${i + 1}" },
+                            insignia = Motor.nombreCodec(f).takeIf { it != "—" }.orEmpty(),
+                            elegida = g.isTrackSelected(i)
+                        )
+                    )
+                }
+            }
+
+            "subs" -> {
+                val hayAlguno = p?.currentTracks?.groups?.any { g ->
+                    g.type == C.TRACK_TYPE_TEXT && (0 until g.length).any { g.isTrackSelected(it) }
+                } ?: false
+                opciones.add(Opcion("s:off", "Desactivados", "OFF", !hayAlguno))
+                p?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_TEXT }?.forEach { g ->
+                    for (i in 0 until g.length) {
+                        val f = g.getTrackFormat(i)
+                        opciones.add(
+                            Opcion(
+                                id = "s:${p.currentTracks.groups.indexOf(g)}:$i",
+                                texto = listOfNotNull(Motor.idioma(f).ifBlank { null }, f.label)
+                                    .joinToString(" · ").ifBlank { "Subtítulo ${i + 1}" },
+                                insignia = (f.sampleMimeType ?: "").substringAfterLast('/').uppercase().take(4),
+                                elegida = g.isTrackSelected(i)
+                            )
+                        )
+                    }
+                }
+            }
+
+            "velocidad" -> listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { v ->
+                opciones.add(
+                    Opcion("v:$v", if (v == 1f) "1x (normal)" else velocidadComoTexto(v), "", ui.value.velocidad == v)
+                )
+            }
+        }
+        ui { copy(panel = cual, opciones = opciones, datos = if (cual == "datos") datosDeLaReproduccion() else emptyList()) }
+    }
+
+    /** Lo que se elige en un panel: una pista, quitar los subtítulos o una velocidad. */
+    private fun elige(id: String) {
+        val p = player ?: return
+        when {
+            id == "s:off" -> p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+
+            id.startsWith("v:") -> {
+                val v = id.removePrefix("v:").toFloatOrNull() ?: 1f
+                p.setPlaybackSpeed(v)
+                ui { copy(velocidad = v) }
+            }
+
+            else -> {
+                val partes = id.split(":")
+                val g = p.currentTracks.groups.getOrNull(partes.getOrNull(1)?.toIntOrNull() ?: -1) ?: return
+                val i = partes.getOrNull(2)?.toIntOrNull() ?: return
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(g.type, false)
+                    .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                    .build()
+            }
+        }
+        ui { copy(panel = "") }
+        actualizaEstado()
     }
 
     // ===================================================================== zapeo
@@ -965,6 +1066,37 @@ class PlayerActivity : ComponentActivity() {
                 runCatching { d.setMessage(textoInfo()) }
             }
         }
+    }
+
+    /**
+     * Los datos de la reproducción en filas, para el panel flotante. Es lo mismo que decía el
+     * cuadro de información, pero legible de un vistazo: a la izquierda qué, a la derecha cuánto.
+     */
+    private fun datosDeLaReproduccion(): List<Pair<String, String>> {
+        val p = player ?: return emptyList()
+        val v = p.videoFormat
+        val a = p.audioFormat
+        val filas = ArrayList<Pair<String, String>>()
+        if (live) filas += "Contenedor" to Stream.formato(intentos.getOrNull(intento) ?: "")
+        filas += "Vídeo" to Motor.nombreCodec(v)
+        filas += "Imagen" to Motor.resolucion(v)
+        if (Motor.hdr(v).isNotBlank()) filas += "Rango" to Motor.hdr(v)
+        filas += "Descodifica" to Motor.tipoDeDecodificador(decVideo)
+        filas += "Audio" to Motor.nombreCodec(a)
+        filas += "Canales" to Motor.canales(a?.channelCount ?: Format.NO_VALUE)
+        if (Motor.idioma(a).isNotBlank()) filas += "Idioma" to Motor.idioma(a)
+        filas += "Descodifica audio" to Motor.tipoDeDecodificador(decAudio)
+        val buffer = ((p.totalBufferedDuration) / 1000).toInt()
+        filas += "Búfer" to "$buffer s"
+        bandwidth?.bitrateEstimate?.takeIf { it > 0 }?.let {
+            filas += "Velocidad" to "%.1f Mb/s".format(it / 1_000_000.0)
+        }
+        if (perdidos > 0) filas += "Fotogramas perdidos" to "$perdidos"
+        if (live) {
+            filas += "Cambios de formato" to "$cambiosDeFormato"
+            filas += "Reconexiones" to "$reconexiones"
+        }
+        return filas
     }
 
     private fun textoInfo(): String {

@@ -8,6 +8,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +30,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,7 +50,10 @@ import coil.compose.AsyncImage
 import com.aurora.tv.Item
 import com.aurora.tv.JellyfinApi
 
-/** Lo que hay que saber para pintar los mandos de un canal en directo. */
+/** Una pista elegible (audio o subtítulos) o una velocidad, tal y como sale en su panel. */
+data class Opcion(val id: String, val texto: String, val insignia: String = "", val elegida: Boolean = false)
+
+/** Lo que hay que saber para pintar los mandos. */
 data class EstadoDirecto(
     val titulo: String,
     val canales: List<Item> = emptyList(),
@@ -57,12 +67,30 @@ data class EstadoDirecto(
     val formato: String = "",
     val hora: String = "",
     val aviso: String = "",
-    val favorito: Boolean = false
+    val favorito: Boolean = false,
+    /** Solo en directo se pintan la marca de DIRECTO, la lista y la ficha del canal. */
+    val esDirecto: Boolean = false,
+
+    // ---- lo que hace falta para la barra de las películas
+    val subtitulo: String = "",
+    val posicionMs: Long = 0,
+    val duracionMs: Long = 0,
+    val reproduciendo: Boolean = true,
+    val velocidad: Float = 1f,
+
+    // ---- el panel flotante que esté abierto: "", "audio", "subs", "velocidad" o "datos"
+    val panel: String = "",
+    val opciones: List<Opcion> = emptyList(),
+    val datos: List<Pair<String, String>> = emptyList()
 )
 
 /** Lo que se puede hacer desde los mandos. */
 class AccionesDirecto(
     val canal: (Int) -> Unit,
+    val play: () -> Unit = {},
+    val buscar: (Long) -> Unit = {},
+    val elige: (String) -> Unit = {},
+    val pantalla: () -> Unit = {},
     val audio: () -> Unit,
     val subtitulos: () -> Unit,
     val formato: () -> Unit,
@@ -91,7 +119,7 @@ fun MandosDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirecto) {
     Box(Modifier.fillMaxSize()) {
 
         // El número que se va tecleando manda sobre todo lo demás
-        if (e.tecleado.isNotBlank()) {
+        if (e.esDirecto && e.tecleado.isNotBlank()) {
             Box(
                 Modifier.align(Alignment.Center)
                     .clip(RoundedCornerShape(22.dp))
@@ -107,7 +135,7 @@ fun MandosDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirecto) {
 
         // Arriba: DIRECTO y la hora. Solo con los mandos a la vista.
         AnimatedVisibility(
-            visible = e.visible,
+            visible = e.visible && e.esDirecto,
             enter = fadeIn() + slideInVertically { -it / 2 },
             exit = fadeOut() + slideOutVertically { -it / 2 },
             modifier = Modifier.align(Alignment.TopCenter)
@@ -136,7 +164,7 @@ fun MandosDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirecto) {
 
         // A la derecha: la lista de la categoría
         AnimatedVisibility(
-            visible = e.listaVisible && e.canales.isNotEmpty(),
+            visible = e.esDirecto && e.listaVisible && e.canales.isNotEmpty(),
             enter = slideInHorizontally { it } + fadeIn(),
             exit = slideOutHorizontally { it } + fadeOut(),
             modifier = Modifier.align(Alignment.CenterEnd)
@@ -146,7 +174,7 @@ fun MandosDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirecto) {
 
         // Abajo: la ficha del canal y los mandos
         AnimatedVisibility(
-            visible = e.visible,
+            visible = e.visible && e.esDirecto,
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -154,35 +182,35 @@ fun MandosDeDirecto(api: JellyfinApi, e: EstadoDirecto, a: AccionesDirecto) {
             Column(
                 Modifier.fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000), Color(0xF2000000))))
-                    .padding(start = 22.dp, end = 22.dp, top = 40.dp, bottom = 18.dp)
+                    .padding(start = 20.dp, end = 20.dp, top = 44.dp, bottom = 16.dp)
             ) {
                 e.canales.getOrNull(e.actual)?.let { c -> FichaDeCanal(api, c) }
-                    ?: Text(e.titulo, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                    ?: Text(e.titulo, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
                 Spacer(Modifier.height(12.dp))
                 // Hilo con el degradado de la marca, a modo de raya de separación
                 Box(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(50)).background(JfGradient))
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier.weight(1f, fill = false),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Mando("🔊", "Audio", e.audio, destacado = true, onClick = a.audio)
-                        Mando("💬", "Subtítulos", e.subtitulos, onClick = a.subtitulos)
-                        Mando("⇄", "Formato", e.formato, onClick = a.formato)
-                        Mando("⤢", "Imagen", null, onClick = a.imagen)
-                        Mando(if (e.favorito) "★" else "☆", "Favorito", null, onClick = a.favorito)
-                        Mando("☰", "Canales", null, onClick = a.lista)
-                        Mando("ℹ", "Datos", null, onClick = a.datos)
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Text(
-                        "Teclea un número\npara ir a ese canal",
-                        color = JfMuted, fontSize = 11.sp, lineHeight = 15.sp, textAlign = TextAlign.End
-                    )
+                // Los mandos, en una fila que se desliza: así caben todos en cualquier pantalla
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Mando("🔊", "Audio", e.audio, destacado = true, onClick = a.audio)
+                    Mando("💬", "Subtítulos", e.subtitulos, onClick = a.subtitulos)
+                    Mando("☰", "Canales", null, onClick = a.lista)
+                    Mando("⇄", "Formato", e.formato, onClick = a.formato)
+                    Mando("⤢", "Imagen", null, onClick = a.imagen)
+                    Mando(if (e.favorito) "★" else "☆", "Favorito", null, onClick = a.favorito)
+                    Mando("ℹ", "Datos", null, onClick = a.datos)
                 }
+                Spacer(Modifier.height(9.dp))
+                Text(
+                    "Teclea un número para ir a ese canal",
+                    color = JfMuted, fontSize = 11.sp
+                )
             }
         }
 
@@ -355,3 +383,202 @@ fun programaDeCanal(nombre: String): String? =
 private fun iniciales(nombre: String): String =
     nombre.split(' ', '-', '·').filter { it.isNotBlank() }.take(2)
         .joinToString("") { it.take(if (it.length > 3) 3 else it.length) }.uppercase().take(7)
+
+// ===================================================================== la barra de las películas
+/**
+ * LOS MANDOS DE UNA PELÍCULA O UN EPISODIO.
+ *
+ * Aquí no hay canales ni zapeo: hay una barra de avance y los botones justos. Arriba, el
+ * título con su degradado; abajo, la barra con el degradado de Jellyfin y, en la misma fila,
+ * reproducir, el tiempo y los botones que abren su panel flotante.
+ */
+@Composable
+fun MandosDeCine(e: EstadoDirecto, a: AccionesDirecto) {
+    Box(Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = e.visible,
+            enter = fadeIn() + slideInVertically { -it / 2 },
+            exit = fadeOut() + slideOutVertically { -it / 2 },
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color(0xD9000000), Color.Transparent)))
+                    .padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 38.dp)
+            ) {
+                Text(
+                    e.titulo, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                if (e.subtitulo.isNotBlank()) {
+                    Text(e.subtitulo, color = JfMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = e.visible,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xA6000000), Color(0xF2000000))))
+                    .padding(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 14.dp)
+            ) {
+                BarraDeAvance(e, a.buscar)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Mando(if (e.reproduciendo) "⏸" else "▶", if (e.reproduciendo) "Pausa" else "Seguir", null, onClick = a.play)
+                    Text(
+                        "${reloj(e.posicionMs)} / ${reloj(e.duracionMs)}",
+                        color = JfMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    Mando("🔊", "Audio", e.audio, destacado = e.panel == "audio", onClick = a.audio)
+                    Mando("💬", "Subtítulos", e.subtitulos, destacado = e.panel == "subs", onClick = a.subtitulos)
+                    Mando("⏱", "Velocidad", velocidadComoTexto(e.velocidad), destacado = e.panel == "velocidad", onClick = a.formato)
+                    Mando("⤢", "Imagen", null, onClick = a.imagen)
+                    Mando("ℹ", "Datos", null, destacado = e.panel == "datos", onClick = a.datos)
+                }
+            }
+        }
+    }
+}
+
+/** La barra de avance, con el degradado de Jellyfin y su bolita blanca. */
+@Composable
+private fun BarraDeAvance(e: EstadoDirecto, onBuscar: (Long) -> Unit) {
+    val total = e.duracionMs.coerceAtLeast(1L)
+    Slider(
+        value = (e.posicionMs.toFloat() / total).coerceIn(0f, 1f),
+        onValueChange = { onBuscar((it * total).toLong()) },
+        colors = SliderDefaults.colors(
+            thumbColor = Color.White,
+            activeTrackColor = JfBlue,
+            inactiveTrackColor = Color(0x38FFFFFF)
+        ),
+        modifier = Modifier.fillMaxWidth().height(22.dp)
+    )
+}
+
+private fun reloj(ms: Long): String {
+    if (ms <= 0) return "00:00"
+    val s = ms / 1000
+    val h = s / 3600
+    val m = (s % 3600) / 60
+    val sec = s % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
+}
+
+fun velocidadComoTexto(v: Float): String =
+    if (v == v.toInt().toFloat()) "${v.toInt()}x" else "${v}x".replace(".0x", "x")
+
+// ===================================================================== el panel flotante
+/**
+ * El panel que sale sobre los mandos al pulsar Audio, Subtítulos, Velocidad o Datos.
+ *
+ * Es el mismo para la tele y para el cine, y es mucho mejor que el cuadro gris del sistema:
+ * se queda encima de la imagen, enseña la insignia de cada pista (el códec, el formato del
+ * subtítulo) y marca la elegida con el degradado de Jellyfin.
+ */
+@Composable
+fun PanelFlotante(e: EstadoDirecto, onElige: (String) -> Unit, onCerrar: () -> Unit) {
+    if (e.panel.isBlank()) return
+    val titulo = when (e.panel) {
+        "audio" -> "PISTA DE AUDIO"
+        "subs" -> "SUBTÍTULOS"
+        "velocidad" -> "VELOCIDAD"
+        else -> "INFORMACIÓN TÉCNICA"
+    }
+    Box(Modifier.fillMaxSize().clickable(onClick = onCerrar)) {
+        Column(
+            Modifier.align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 118.dp)
+                .width(290.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xEB101218))
+                .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(14.dp))
+                .padding(12.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    titulo,
+                    color = JfMuted, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.3.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                if (e.panel == "datos" && e.formato.isNotBlank()) {
+                    Text(
+                        e.formato,
+                        color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(JfGradient)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x1AFFFFFF)))
+            Spacer(Modifier.height(6.dp))
+
+            if (e.panel == "datos") {
+                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                    e.datos.forEach { (que, valor) ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp, horizontal = 4.dp)) {
+                            Text(que, color = JfMuted, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                            Text(
+                                valor, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.End
+                            )
+                        }
+                    }
+                }
+            } else {
+                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                    if (e.opciones.isEmpty()) {
+                        Text("No hay nada que elegir aquí.", color = JfMuted, fontSize = 13.sp, modifier = Modifier.padding(10.dp))
+                    }
+                    e.opciones.forEach { o -> FilaDeOpcion(o) { onElige(o.id) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilaDeOpcion(o: Opcion, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .then(
+                if (o.elegida) Modifier.background(
+                    Brush.horizontalGradient(listOf(JfPurple.copy(alpha = 0.35f), JfBlue.copy(alpha = 0.35f)))
+                ) else Modifier
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            o.texto,
+            color = Color.White, fontSize = 13.5.sp,
+            fontWeight = if (o.elegida) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (o.insignia.isNotBlank()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                o.insignia,
+                color = if (o.elegida) Color(0xFF05080C) else JfMuted,
+                fontSize = 10.sp, fontWeight = FontWeight.Black,
+                modifier = Modifier.clip(RoundedCornerShape(5.dp))
+                    .background(if (o.elegida) JfBlue else Color(0x1FFFFFFF))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
