@@ -1203,7 +1203,23 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
     LaunchedEffect(Unit) { if (isTv) { delay(150); runCatching { playFocus.requestFocus() } } }
 
     val back = api.backdropUrl(item) ?: api.imageUrl(item.id, item.imageTag, height = 1080)
-    val resume = item.resumeTicks > 0
+    // Por dónde se iba: se pregunta al servidor al abrir la ficha y cada vez que se vuelve a
+    // ella (p. ej. al salir del reproductor). La lista de la que viene esta ficha se guarda en
+    // memoria y trae el dato de cuando se cargó: por eso no salía «Continuar» tras ver un trozo.
+    var porDondeIba by remember(item.id) { mutableStateOf(item.resumeTicks) }
+    val cicloFicha = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(cicloFicha, item.id) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+            if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME && !canal && !libro) scope.launch {
+                // El servidor tarda un instante en guardar la posición al parar
+                delay(600)
+                runCatching { api.item(item.id) }.getOrNull()?.let { porDondeIba = it.resumeTicks }
+            }
+        }
+        cicloFicha.lifecycle.addObserver(o)
+        onDispose { cicloFicha.lifecycle.removeObserver(o) }
+    }
+    val resume = porDondeIba > 0
 
     val info: @Composable () -> Unit = {
         if (canal) {
@@ -1244,7 +1260,7 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
                         libro -> LectorActivity.abrir(ctx, item.name, item.id, item.container ?: "epub")
                         // Pedir un canal sin VPN: se avisa antes, en grande
                         canal && !Vpn.activa(ctx) -> avisoVpn = true
-                        else -> scope.launch { playItem(ctx, api, item, false, onProblem, fuente = ms) }
+                        else -> scope.launch { playItem(ctx, api, item.copy(resumeTicks = porDondeIba), false, onProblem, fuente = ms) }
                     }
                 })
             if (resume && !canal) TvButton("Desde el principio", icon = Icons.Rounded.Replay, primary = false,

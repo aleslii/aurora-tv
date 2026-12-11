@@ -862,30 +862,55 @@ fun MandosDeCine(e: EstadoDirecto, a: AccionesDirecto) {
 @Composable
 private fun BarraDeAvance(e: EstadoDirecto, onBuscar: (Long) -> Unit) {
     val total = e.duracionMs.coerceAtLeast(1L)
-    // En directo no hay nada que buscar: la línea va entera, que es lo que significa ir en vivo.
-    val fraccion = if (e.esDirecto) 1f else (e.posicionMs.toFloat() / total).coerceIn(0f, 1f)
-    val buscar: (Long) -> Unit = if (e.esDirecto) ({ }) else onBuscar
+    val buscar by androidx.compose.runtime.rememberUpdatedState(onBuscar)
     var ancho by remember { mutableStateOf(1) }
-    Box(
-        Modifier.fillMaxWidth().height(18.dp)
-            .onSizeChanged { ancho = it.width.coerceAtLeast(1) }
-            .pointerInput(total) {
-                detectTapGestures { p -> buscar((total * (p.x / ancho).coerceIn(0f, 1f)).toLong()) }
+    // Mientras se arrastra, la bolita sigue al dedo y se enseña la hora a la que se va a
+    // saltar; el salto se hace UNA vez, al soltar (antes saltaba a cada milímetro y era
+    // imposible atinar). La zona que se puede tocar es bastante más alta que la línea.
+    var arrastre by remember { mutableStateOf<Float?>(null) }
+    // En directo no hay nada que buscar: la línea va entera, que es lo que significa ir en vivo.
+    val fraccion = when {
+        e.esDirecto -> 1f
+        else -> arrastre ?: (e.posicionMs.toFloat() / total).coerceIn(0f, 1f)
+    }
+    Column(Modifier.fillMaxWidth()) {
+        // La hora a la que se va a saltar, solo mientras se arrastra (el hueco se reserva
+        // siempre para que la tarjeta no dé un brinco al aparecer)
+        if (!e.esDirecto) Box(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.Center) {
+            arrastre?.let {
+                Text(
+                    reloj((total * it).toLong()) + " / " + reloj(e.duracionMs),
+                    color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black
+                )
             }
-            .pointerInput(total) {
-                detectHorizontalDragGestures { cambio, _ ->
-                    buscar((total * (cambio.position.x / ancho).coerceIn(0f, 1f)).toLong())
+        }
+        Box(
+            Modifier.fillMaxWidth().height(if (e.esDirecto) 18.dp else 34.dp)
+                .onSizeChanged { ancho = it.width.coerceAtLeast(1) }
+                .pointerInput(total, e.esDirecto) {
+                    if (e.esDirecto) return@pointerInput
+                    detectTapGestures { p -> buscar((total * (p.x / ancho).coerceIn(0f, 1f)).toLong()) }
                 }
-            },
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color(0x2EFFFFFF)))
-        Box(Modifier.fillMaxWidth(fraccion).height(4.dp).clip(CircleShape).background(JfGradient))
-        Box(Modifier.fillMaxWidth(fraccion), contentAlignment = Alignment.CenterEnd) {
-            // La bolita, con su halo azul alrededor como en la maqueta
-            Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(16.dp).clip(CircleShape).background(JfBlue.copy(alpha = 0.28f)))
-                Box(Modifier.size(11.dp).clip(CircleShape).background(Color.White))
+                .pointerInput(total, e.esDirecto) {
+                    if (e.esDirecto) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { p -> arrastre = (p.x / ancho).coerceIn(0f, 1f) },
+                        onDragEnd = { arrastre?.let { buscar((total * it).toLong()) }; arrastre = null },
+                        onDragCancel = { arrastre = null }
+                    ) { cambio, _ -> arrastre = (cambio.position.x / ancho).coerceIn(0f, 1f) }
+                },
+            contentAlignment = Alignment.CenterStart
+        ) {
+            val gordo = arrastre != null
+            Box(Modifier.fillMaxWidth().height(if (gordo) 6.dp else 4.dp).clip(CircleShape).background(Color(0x2EFFFFFF)))
+            Box(Modifier.fillMaxWidth(fraccion).height(if (gordo) 6.dp else 4.dp).clip(CircleShape).background(JfGradient))
+            Box(Modifier.fillMaxWidth(fraccion), contentAlignment = Alignment.CenterEnd) {
+                // La bolita, con su halo azul alrededor; crece mientras se arrastra
+                val t = if (gordo) 24.dp else 16.dp
+                Box(Modifier.size(t), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(t).clip(CircleShape).background(JfBlue.copy(alpha = 0.28f)))
+                    Box(Modifier.size(if (gordo) 16.dp else 11.dp).clip(CircleShape).background(Color.White))
+                }
             }
         }
     }
