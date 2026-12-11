@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -382,15 +383,34 @@ fun ItemGrid(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit, forceW
     if (clave != null) DisposableEffect(clave) {
         onDispose { Memoria.scroll[clave] = estado.firstVisibleItemIndex }
     }
+    // EN LA TELE la rejilla se calcula con la ALTURA que queda libre, no solo con el ancho:
+    // se ponen las columnas que hagan falta para que una fila ENTERA (carátula, título y año)
+    // quepa en pantalla, y al mover el foco la rejilla se coloca con esa fila arriba del todo.
+    // Antes las carátulas eran más altas que el hueco y siempre se veía una fila cortada.
+    val tele = LocalIsTv.current
+    val alcance = rememberCoroutineScope()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val formaFila = if (wide) 16f / 9f else 2f / 3f
+    val columnasTele = if (!tele) 1 else {
+        var n = if (wide) 3 else 5
+        while (n < 10) {
+            val w = (maxWidth - 24.dp - 10.dp * (n - 1)) / n
+            val alto = (w - 8.dp) / formaFila + 54.dp      // carátula + título + año + márgenes
+            if (alto * 1.08f + 14.dp <= maxHeight) break   // con el 8 % que crece la enfocada
+            n++
+        }
+        n
+    }
+    val anchoTele = (maxWidth - 24.dp - 10.dp * (columnasTele - 1)) / columnasTele
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(posterWidth(wide)),
+        columns = if (tele) GridCells.Fixed(columnasTele) else GridCells.Adaptive(posterWidth(wide)),
         state = estado,
         contentPadding = PaddingValues(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(l, key = { it.id }) { i ->
+        itemsIndexed(l, key = { _, it -> it.id }) { indice, i ->
             val canal = esCanal(i)
             // Cada tarjeta con la forma de SU carátula (la que dice el servidor)
             val asp = if (mirada == Mirada.APAISADA) 16f / 9f else aspectoDe(i)
@@ -400,7 +420,10 @@ fun ItemGrid(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit, forceW
                 title = if (canal) nombreCanal(i) else i.name,
                 subtitle = if (canal) programaDe(i) else subtitleOf(i),
                 imageUrl = if (usaFondo) api.imageUrl(i.id, i.backdropTag, "Backdrop", 400) else caratula(api, i),
-                width = posterWidth(wide), aspect = if (usaFondo) 16f / 9f else asp,
+                width = if (tele) anchoTele else posterWidth(wide), aspect = if (usaFondo) 16f / 9f else asp,
+                modifier = if (!tele) Modifier else Modifier.onFocusChanged { f ->
+                    if (f.hasFocus) alcance.launch { estado.animateScrollToItem(indice - indice % columnasTele) }
+                },
                 badge = if (!canal && i.played && !i.isBrowsable) "VISTO" else null,
                 progress = progressOf(i),
                 // Solo se encaja a la fuerza cuando el servidor no dice la proporción
@@ -413,6 +436,7 @@ fun ItemGrid(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit, forceW
                 onClick = { onClick(i) }
             )
         }
+    }
     }
 }
 
