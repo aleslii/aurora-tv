@@ -260,13 +260,15 @@ fun BarraFiltros(
         BotonBarra(Icons.Rounded.SwapVert, "", false) { orden = true }
         BotonBarra(Icons.Rounded.FilterList, if (filtro.activos > 0) filtro.activos.toString() else "", filtro.activos > 0) { filtros = true }
         BotonBarra(Icons.Rounded.GridView, "", false) { vista = true }
-    } else LazyRow(
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    } else Encogida(400.dp) { LazyRow(
+        // Esta fila es secundaria: va más pequeña que la de carpetas para no competir con ella
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         if (carpetas != null) {
-            item { SelectChip("Carpetas", carpetas, { onCarpetas(true) }) }
-            item { SelectChip("Todo", !carpetas, { onCarpetas(false) }) }
+            item { SelectChip("Carpetas", carpetas, { onCarpetas(true) }, chico = true) }
+            item { SelectChip("Todo", !carpetas, { onCarpetas(false) }, chico = true) }
         }
         item {
             BotonBarra(Icons.Rounded.SwapVert, filtro.orden.etiqueta + if (filtro.desc) "  ↓" else "  ↑", false) { orden = true }
@@ -280,7 +282,7 @@ fun BarraFiltros(
         items(filtro.anios.toList()) { a -> SelectChip("${etiquetaAnio(a)}  ✕", true, { onCambio(filtro.copy(anios = filtro.anios - a)) }) }
         items(filtro.edades.toList()) { e -> SelectChip("$e  ✕", true, { onCambio(filtro.copy(edades = filtro.edades - e)) }) }
         items(filtro.tipos.toList()) { t -> SelectChip(nombreTipo(t) + "  ✕", true, { onCambio(filtro.copy(tipos = filtro.tipos - t)) }) }
-    }
+    } }
 
     if (orden) AlertDialog(
         onDismissRequest = { orden = false },
@@ -383,13 +385,13 @@ private fun BotonBarra(icono: androidx.compose.ui.graphics.vector.ImageVector, t
             .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable { onClick() }
-            .padding(horizontal = if (texto.isEmpty()) 10.dp else 14.dp, vertical = if (texto.isEmpty()) 10.dp else 8.dp),
+            .padding(horizontal = if (texto.isEmpty()) 10.dp else 11.dp, vertical = if (texto.isEmpty()) 10.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icono, null, tint = if (marcado) Color.White else JfText, modifier = Modifier.size(18.dp))
+        Icon(icono, null, tint = if (marcado) Color.White else JfText, modifier = Modifier.size(15.dp))
         if (texto.isNotEmpty()) {
-            Spacer(Modifier.width(6.dp))
-            Text(texto, color = if (marcado) Color.White else JfText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            Spacer(Modifier.width(5.dp))
+            Text(texto, color = if (marcado) Color.White else JfText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
         }
     }
 }

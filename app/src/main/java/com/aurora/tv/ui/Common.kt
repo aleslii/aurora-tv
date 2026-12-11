@@ -197,11 +197,11 @@ fun posterWidth(wide: Boolean = false): Dp = when {
 
 /** Chip seleccionable (filtros, categorías, temporadas). */
 @Composable
-fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, chico: Boolean = false) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(50)
     Text(
-        text, color = if (selected) Color.White else JfText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+        text, color = if (selected) Color.White else JfText, fontSize = if (chico) 12.sp else 14.sp, fontWeight = FontWeight.SemiBold,
         maxLines = 1, softWrap = false,
         modifier = modifier
             .clip(shape)
@@ -209,7 +209,7 @@ fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
             .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = if (chico) 12.dp else 16.dp, vertical = if (chico) 6.dp else 8.dp)
     )
 }
 
@@ -322,3 +322,22 @@ fun Modifier.focoTv(shape: androidx.compose.ui.graphics.Shape = RoundedCornerSha
         Modifier.onFocusChanged { estado.value = it.isFocused }
             .then(if (enfocado) Modifier.border(2.5.dp, Color.White, shape) else Modifier)
     }
+
+
+/**
+ * Dibuja su contenido como si la pantalla midiera al menos `anchoMinimo`: si es más estrecha
+ * (o el sistema tiene la letra muy grande), todo se encoge en la misma proporción.
+ */
+@Composable
+fun Encogida(anchoMinimo: androidx.compose.ui.unit.Dp, contenido: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        // La letra grande del sistema también cuenta: con letra al 130 % hace falta un 30 % más de ancho
+        val necesario = anchoMinimo * d.fontScale.coerceAtLeast(1f)
+        val escala = (maxWidth / necesario).coerceAtMost(1f)
+        if (escala >= 0.999f) contenido()
+        else androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * escala, d.fontScale)
+        ) { contenido() }
+    }
+}

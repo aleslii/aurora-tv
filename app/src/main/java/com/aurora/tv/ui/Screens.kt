@@ -919,10 +919,26 @@ fun LibraryTab(api: JellyfinApi, collectionType: String, allTypes: String, empty
         l.isEmpty() -> GridTab(api, { api.items(allTypes) }, empty = emptyMsg, onOpen = onOpen)
         else -> {
             val root = l.firstOrNull { it.id == sel } ?: l.first()
+            val fila = androidx.compose.foundation.lazy.rememberLazyListState()
             key(root.id) {
                 Browser(api, root, allTypes, onOpen, filtroInicial = inicial, headerExtra = {
-                    if (l.size > 1) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(l, key = { it.id }) { v -> SelectChip(v.name, v.id == root.id, { sel = v.id }) }
+                    if (l.size > 1) {
+                        // La carpeta marcada se trae siempre a la vista (centrada si se puede):
+                        // antes, al elegir «CINE 2025», la pastilla marcada quedaba fuera de pantalla
+                        val marcada = l.indexOfFirst { it.id == root.id }
+                        LaunchedEffect(marcada) {
+                            if (marcada >= 0) {
+                                val info = fila.layoutInfo
+                                val ancho = info.viewportEndOffset - info.viewportStartOffset
+                                val suya = info.visibleItemsInfo.firstOrNull { it.index == marcada }?.size ?: (ancho / 3)
+                                fila.animateScrollToItem(marcada, -((ancho - suya) / 2).coerceAtLeast(0))
+                            }
+                        }
+                        Encogida(400.dp) {
+                            LazyRow(state = fila, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(l, key = { it.id }) { v -> SelectChip(v.name, v.id == root.id, { sel = v.id }) }
+                            }
+                        }
                     }
                 })
             }

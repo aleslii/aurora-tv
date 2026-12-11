@@ -31,6 +31,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import com.aurora.tv.ui.focoTv
+import com.aurora.tv.ui.Encogida
 import com.aurora.tv.ui.Browser
 import com.aurora.tv.ui.LibraryTab
 import com.aurora.tv.ui.ListasTab
@@ -412,23 +413,6 @@ private fun TopBar(
     }
 }
 
-/**
- * Dibuja su contenido como si la pantalla midiera al menos `anchoMinimo`: si es más estrecha
- * (o el sistema tiene la letra muy grande), todo se encoge en la misma proporción.
- */
-@Composable
-private fun Encogida(anchoMinimo: androidx.compose.ui.unit.Dp, contenido: @Composable () -> Unit) {
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val d = androidx.compose.ui.platform.LocalDensity.current
-        // La letra grande del sistema también cuenta: con letra al 130 % hace falta un 30 % más de ancho
-        val necesario = anchoMinimo * d.fontScale.coerceAtLeast(1f)
-        val escala = (maxWidth / necesario).coerceAtMost(1f)
-        if (escala >= 0.999f) contenido()
-        else androidx.compose.runtime.CompositionLocalProvider(
-            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * escala, d.fontScale)
-        ) { contenido() }
-    }
-}
 
 @Composable
 private fun BottomBar(selected: Dest?, secciones: List<Dest>, onSelect: (Dest) -> Unit) {
