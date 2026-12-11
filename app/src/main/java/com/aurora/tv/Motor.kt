@@ -138,10 +138,12 @@ object Motor {
     }
 
     private fun extractoresBase() = DefaultExtractorsFactory()
-        .setTsExtractorFlags(
-            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-                DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
-        )
+        // OJO: aquí NO va FLAG_DETECT_ACCESS_UNITS. Con él, los canales 1080 entrelazados
+        // (casi todos los «HD 1080P» de Movistar) llegaban al descodificador partidos por
+        // campos: en TS se quedaban en negro con los datos llegando, mientras que en HLS
+        // (donde esa marca no actúa) se veían. Los canales de TV llevan sus delimitadores
+        // de imagen (AUD), que es lo que usa el reproductor por defecto.
+        .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
         .setTsExtractorTimestampSearchBytes(1_500 * 188)
 
     /**
