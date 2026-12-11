@@ -246,7 +246,11 @@ fun recordarFiltro(clave: String, inicial: Filtro = Filtro()): MutableState<Filt
  * de filtros puestos) y selector de vista. Debajo, los filtros puestos se pueden quitar de uno en uno.
  */
 @Composable
-fun BarraFiltros(lista: List<Item>, filtro: Filtro, onCambio: (Filtro) -> Unit, soloSimbolos: Boolean = false) {
+fun BarraFiltros(
+    lista: List<Item>, filtro: Filtro, onCambio: (Filtro) -> Unit, soloSimbolos: Boolean = false,
+    /** Si no es null, la fila empieza con «Carpetas / Todo» (true = se está en Carpetas). */
+    carpetas: Boolean? = null, onCarpetas: (Boolean) -> Unit = {}
+) {
     var orden by remember { mutableStateOf(false) }
     var filtros by remember { mutableStateOf(false) }
     var vista by remember { mutableStateOf(false) }
@@ -260,6 +264,10 @@ fun BarraFiltros(lista: List<Item>, filtro: Filtro, onCambio: (Filtro) -> Unit, 
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (carpetas != null) {
+            item { SelectChip("Carpetas", carpetas, { onCarpetas(true) }) }
+            item { SelectChip("Todo", !carpetas, { onCarpetas(false) }) }
+        }
         item {
             BotonBarra(Icons.Rounded.SwapVert, filtro.orden.etiqueta + if (filtro.desc) "  ↓" else "  ↑", false) { orden = true }
         }

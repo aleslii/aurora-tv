@@ -858,21 +858,15 @@ fun Browser(
         }
     }
     Column(Modifier.fillMaxSize()) {
-        BackHeader(
+        // La línea del título solo sale cuando hace falta para volver (dentro de una carpeta, o
+        // en una pantalla abierta desde otra). En la raíz de Películas o Series el nombre ya
+        // lo dicen la pestaña y la pastilla marcada: quitándola se gana una fila para carátulas.
+        // «Carpetas / Todo» va ahora en la fila de filtros.
+        if (path.isNotEmpty() || onBack != null) BackHeader(
             title = if (path.isEmpty()) root.name else path.joinToString(" › ") { it.name },
             onBack = if (path.isNotEmpty()) ({ path.removeAt(path.lastIndex); Unit }) else onBack
-        ) {
-            // En la tele, ordenar / filtrar / vista van en esta misma línea, junto al título:
-            // con una fila propia la cabecera ocupaba media pantalla y las carátulas no cabían
-            if (teleBrowser) list?.takeIf { it.isNotEmpty() && !esTeclado(it) }?.let { lista ->
-                BarraFiltros(lista, filtro.value, { filtro.value = it }, soloSimbolos = true)
-                Spacer(Modifier.width(14.dp))
-            }
-            if (allTypes != null && path.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SelectChip("Carpetas", !todo, { todo = false })
-                SelectChip("Todo", todo, { todo = true })
-            }
-        }
+        )
+        val conCarpetas = allTypes != null && path.isEmpty()
         headerExtra()
         val l = list
         when {
@@ -886,7 +880,10 @@ fun Browser(
                 // La barra de ordenar y filtrar sale SIEMPRE en una biblioteca, igual que en
                 // Jellyfin: antes desaparecía en cuanto la carpeta solo tenía subcarpetas, y por
                 // eso en SERIES no había manera de ordenar por episodio.
-                if (!teleBrowser) BarraFiltros(l, filtro.value, { filtro.value = it })
+                BarraFiltros(
+                    l, filtro.value, { filtro.value = it },
+                    carpetas = if (conCarpetas) !todo else null, onCarpetas = { todo = !it }
+                )
                 val vista = aplicar(l, filtro.value)
                 if (vista.isEmpty()) Message("Ningún elemento con estos filtros")
                 else ItemGrid(

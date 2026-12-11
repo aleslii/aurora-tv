@@ -375,6 +375,9 @@ private fun TopBar(
     // poca altura útil y una segunda barra entera se comía media carátula.
     secciones: List<Dest> = emptyList(), elegida: Dest? = null, onSeccion: (Dest) -> Unit = {}
 ) {
+    // En pantallas estrechas (móvil plegado, letra grande del sistema) la barra entera se
+    // encoge en proporción para que quepan la marca, la VPN y los tres botones sin cortarse
+    Encogida(400.dp) {
     Row(Modifier.fillMaxWidth().height(if (secciones.isEmpty()) 60.dp else 50.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         LogoMark(30.dp)
         Spacer(Modifier.width(10.dp))
@@ -406,10 +409,31 @@ private fun TopBar(
         Spacer(Modifier.width(4.dp))
         RoundIconButton(Icons.Rounded.Settings, "Ajustes", onSettings)
     }
+    }
+}
+
+/**
+ * Dibuja su contenido como si la pantalla midiera al menos `anchoMinimo`: si es más estrecha
+ * (o el sistema tiene la letra muy grande), todo se encoge en la misma proporción.
+ */
+@Composable
+private fun Encogida(anchoMinimo: androidx.compose.ui.unit.Dp, contenido: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        // La letra grande del sistema también cuenta: con letra al 130 % hace falta un 30 % más de ancho
+        val necesario = anchoMinimo * d.fontScale.coerceAtLeast(1f)
+        val escala = (maxWidth / necesario).coerceAtMost(1f)
+        if (escala >= 0.999f) contenido()
+        else androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * escala, d.fontScale)
+        ) { contenido() }
+    }
 }
 
 @Composable
 private fun BottomBar(selected: Dest?, secciones: List<Dest>, onSelect: (Dest) -> Unit) {
+    // Cada sección necesita unos 78 dp para que su nombre («Películas») no se corte
+    Encogida(78.dp * secciones.size.coerceAtLeast(1)) {
     Row(
         Modifier.fillMaxWidth().background(Color(0xFF181818)).padding(top = 6.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly
@@ -429,5 +453,6 @@ private fun BottomBar(selected: Dest?, secciones: List<Dest>, onSelect: (Dest) -
                 Text(d.label, color = if (sel) Color.White else JfMuted, fontSize = 11.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
             }
         }
+    }
     }
 }
