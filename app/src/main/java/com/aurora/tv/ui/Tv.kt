@@ -156,9 +156,13 @@ fun PantallaDeTv(
 
     val reconexiones = remember { intArrayOf(0) }
     val hayImagen = remember { booleanArrayOf(false) }
+    val arranqueEn = remember { longArrayOf(0L) }
 
     fun pon(url: String) {
         // UNA sola conexión al panel: lo anterior se cierra antes de abrir lo nuevo
+        Motor.ultimoFalloDeCarga = ""
+        Motor.olvidaMp2()
+        arranqueEn[0] = android.os.SystemClock.elapsedRealtime()
         hayImagen[0] = false
         reproductor.stop()
         reproductor.clearMediaItems()
@@ -176,7 +180,7 @@ fun PantallaDeTv(
         val url = direcciones.getOrNull(intento) ?: return
         if (reconexiones[0] >= 6) {
             reproductor.stop(); reproductor.clearMediaItems()
-            problema = "Este canal no responde"
+            problema = "Este canal no responde" + Motor.falloEntreParentesis()
             enMarcha = false
             return
         }
@@ -198,11 +202,28 @@ fun PantallaDeTv(
         var quietoDesde = 0L
         var bienDesde = 0L
         var ultima = -1L
+        var bytesVistos = Motor.bytesRecibidos.get()
+        var datosEn = 0L
         while (true) {
             kotlinx.coroutines.delay(500)
             val ahora = android.os.SystemClock.elapsedRealtime()
             when {
                 !reproductor.playWhenReady -> { sinDatosDesde = 0L; quietoDesde = 0L; bienDesde = 0L }
+                // Arranque (aún sin imagen). HLS: 12 s y se prueba el TS. TS: se espera mientras
+                // lleguen datos (hasta 30 s); si no llega nada en 8 s, se reconecta.
+                !hayImagen[0] -> {
+                    val t = ahora - arranqueEn[0]
+                    val b = Motor.bytesRecibidos.get()
+                    if (b != bytesVistos) { bytesVistos = b; datosEn = ahora }
+                    val sinDatos = ahora - maxOf(datosEn, arranqueEn[0])
+                    val enHls = Stream.formato(direcciones.getOrNull(intento) ?: "") == "HLS"
+                    if (enHls && t > 12_000 && intento + 1 < direcciones.size) {
+                        intento += 1
+                        pon(direcciones[intento])
+                    } else if (sinDatos > 8_000 || t > 30_000) {
+                        reconecta()
+                    }
+                }
                 hayImagen[0] && reproductor.playbackState == Player.STATE_BUFFERING &&
                     reproductor.totalBufferedDuration < 400 -> {
                     bienDesde = 0L
@@ -280,6 +301,21 @@ fun PantallaDeTv(
             override fun onIsPlayingChanged(va: Boolean) { reproduciendo = va }
             override fun onTracksChanged(t: androidx.media3.common.Tracks) {
                 pistas++
+                // Audio MPEG capa II (MP2): dentro del HLS no suena en ningún aparato; en TS sí
+                // (lo saca FFmpeg). Es el mismo criterio que usa el reproductor grande.
+                val enHls = Stream.formato(direcciones.getOrNull(intento) ?: "") == "HLS"
+                if (enHls && intento + 1 < direcciones.size) {
+                    val mp2 = t.groups.any { g ->
+                        g.type == C.TRACK_TYPE_AUDIO && (0 until g.length).any { i ->
+                            val m = g.getTrackFormat(i).sampleMimeType
+                            m == androidx.media3.common.MimeTypes.AUDIO_MPEG_L2 || m == androidx.media3.common.MimeTypes.AUDIO_MPEG_L1
+                        }
+                    }
+                    if (mp2) {
+                        intento += 1
+                        pon(direcciones[intento])
+                    }
+                }
             }
             override fun onRenderedFirstFrame() { hayImagen[0] = true }
             override fun onPlaybackStateChanged(estado: Int) {

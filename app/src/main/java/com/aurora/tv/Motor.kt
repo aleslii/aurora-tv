@@ -89,7 +89,37 @@ object Motor {
         .setBackBuffer(0, false)
         .build()
 
+    // ---------------------------------------------------------------- diagnóstico de red
+    /** Bytes que van llegando por la red (de lo que se esté reproduciendo). */
+    val bytesRecibidos = java.util.concurrent.atomic.AtomicLong(0)
+
+    /** El último fallo al cargar (p. ej. «HTTP 403»). Los reintentos lo tapan: aquí queda apuntado. */
+    @Volatile
+    var ultimoFalloDeCarga = ""
+
+    private val contadorDeRed = object : androidx.media3.datasource.TransferListener {
+        override fun onTransferInitializing(s: androidx.media3.datasource.DataSource, d: androidx.media3.datasource.DataSpec, red: Boolean) {}
+        override fun onTransferStart(s: androidx.media3.datasource.DataSource, d: androidx.media3.datasource.DataSpec, red: Boolean) {}
+        override fun onBytesTransferred(s: androidx.media3.datasource.DataSource, d: androidx.media3.datasource.DataSpec, red: Boolean, n: Int) {
+            if (red) bytesRecibidos.addAndGet(n.toLong())
+        }
+        override fun onTransferEnd(s: androidx.media3.datasource.DataSource, d: androidx.media3.datasource.DataSpec, red: Boolean) {}
+    }
+
+    private fun describe(e: Throwable?): String = when (e) {
+        null -> ""
+        is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException -> "HTTP ${e.responseCode}"
+        is androidx.media3.datasource.HttpDataSource.InvalidContentTypeException -> "tipo de contenido no válido"
+        is java.net.SocketTimeoutException -> "tiempo de espera agotado"
+        is java.net.UnknownHostException -> "no se encuentra el servidor"
+        else -> (e.cause?.takeIf { it !== e }?.let { describe(it) }?.ifBlank { null }) ?: e.javaClass.simpleName
+    }
+
+    /** « (HTTP 403)» o nada: para añadirlo a los rótulos de reconexión. */
+    fun falloEntreParentesis(): String = ultimoFalloDeCarga.let { if (it.isBlank()) "" else " ($it)" }
+
     fun http() = DefaultHttpDataSource.Factory()
+        .setTransferListener(contadorDeRed)
         .setUserAgent("AURA/${BuildConfig.VERSION_NAME}")
         .setAllowCrossProtocolRedirects(true)
         .setKeepPostFor302Redirects(true)
@@ -99,9 +129,12 @@ object Motor {
     /** En directo no se tira la toalla nunca: se reintenta con 1 s, 2 s y 4 s de espera. */
     fun politicaDeFallos(live: Boolean): LoadErrorHandlingPolicy = object : DefaultLoadErrorHandlingPolicy() {
         override fun getMinimumLoadableRetryCount(dataType: Int): Int = if (live) Int.MAX_VALUE else 6
-        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-            if (!live) super.getRetryDelayMsFor(info)
+        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            // Se apunta el fallo: como en directo se reintenta sin fin, si no nadie lo vería
+            ultimoFalloDeCarga = describe(info.exception)
+            return if (!live) super.getRetryDelayMsFor(info)
             else min(1000L shl min(info.errorCount - 1, 2), 4000L)
+        }
     }
 
     private fun extractoresBase() = DefaultExtractorsFactory()

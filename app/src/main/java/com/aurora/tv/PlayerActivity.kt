@@ -368,6 +368,7 @@ class PlayerActivity : ComponentActivity() {
                 if (!live) return
                 if (Stream.formato(intentos.getOrNull(intento) ?: "") != "HLS") return
                 val motivo = Compatibilidad.motivoParaPedirloEnTs(player?.videoFormat, formato) ?: return
+                tsObligado = true
                 cambiaDeFormato(null, motivo)
             }
 
@@ -590,7 +591,7 @@ class PlayerActivity : ComponentActivity() {
             intentos = Stream.intentos(url, hlsPrimero = Compatibilidad.tsPorFicha(ms) == null)
             intento = 0
             reconexiones = 0
-            cambiosDeFormato = 0
+            cambiosDeFormato = 0; tsObligado = false
             poner(intentos.first())
             player?.playWhenReady = true
             actualizaEstado()
@@ -792,8 +793,16 @@ class PlayerActivity : ComponentActivity() {
      * (`stop` + `clearMediaItems`): la memoria se devuelve al sistema en el momento y no se
      * va acumulando al zapear ni al cambiar de formato.
      */
+    private var bytesVistos = 0L
+    private var datosEn = 0L
+    /** El canal lleva un audio que el HLS no entrega (MP2…): de TS ya no se vuelve al HLS. */
+    private var tsObligado = false
+
     private fun poner(url: String) {
         val p = player ?: return
+        Motor.ultimoFalloDeCarga = ""
+        bytesVistos = Motor.bytesRecibidos.get()
+        datosEn = SystemClock.elapsedRealtime()
         hayImagen = false
         primerFrameEn = 0L
         contadoresAudio = null
@@ -880,9 +889,18 @@ class PlayerActivity : ComponentActivity() {
                 // seguridad para cuando se queda callado.
                 if (!hayImagen && intentoDesde > 0) {
                     val enHls = Stream.formato(intentos.getOrNull(intento) ?: "") == "HLS"
-                    if (enHls && ahora - intentoDesde > 12_000 && cambiaDeFormato(null, "no arrancaba")) continue
-                    // En TS no se cambia de formato (es el bueno): se reconecta
-                    if (!enHls && ahora - intentoDesde > 8_000) { reconectar("no arranca"); continue }
+                    if (enHls && ahora - intentoDesde > 12_000 && cambiaDeFormato(null, "el HLS no arrancaba" + Motor.falloEntreParentesis())) continue
+                    // En TS no se cambia de formato (es el bueno). Y NO se reconecta mientras
+                    // estén llegando datos: un canal en 1080 con varios audios puede tardar más
+                    // de 8 s en dar la primera imagen, y cortarlo a medias lo dejaba en un bucle
+                    // sin arrancar nunca (y abriendo una conexión nueva al panel cada vez).
+                    if (!enHls) {
+                        val b = Motor.bytesRecibidos.get()
+                        if (b != bytesVistos) { bytesVistos = b; datosEn = ahora }
+                        val sinDatos = ahora - maxOf(datosEn, intentoDesde)
+                        if (sinDatos > 8_000) { reconectar("no llegan datos" + Motor.falloEntreParentesis()); continue }
+                        if (ahora - intentoDesde > 30_000) { reconectar("llegan datos pero no arranca"); continue }
+                    }
                 }
 
                 // Hay imagen pero no entra sonido: en HLS se salta al TS; en TS se dice por qué
@@ -991,7 +1009,8 @@ class PlayerActivity : ComponentActivity() {
         ultimaPos = -1L
         reproduciendoDesde = 0L
 
-        if (reconexiones % 3 == 0 && intentos.size > 1) {
+        val yaEnTs = Stream.formato(intentos.getOrNull(intento) ?: "") == "TS"
+        if (reconexiones % 3 == 0 && intentos.size > 1 && !(tsObligado && yaEnTs)) {
             intento = (intento + 1) % intentos.size
             cambiosDeFormato++
         }
@@ -1226,6 +1245,8 @@ class PlayerActivity : ComponentActivity() {
             appendLine("  Formato:      ${Stream.formato(url)}${if (live) " · directo" else ""}")
             appendLine("  Cambios:      $cambiosDeFormato")
             appendLine("  Reconexiones: $reconexiones")
+            appendLine("  Recibido:     ${Motor.bytesRecibidos.get() / 1024} KB por la red")
+            appendLine("  Último fallo: ${Motor.ultimoFalloDeCarga.ifBlank { "ninguno" }}")
             appendLine()
             appendLine("VÍDEO · medido ahora en este aparato")
             appendLine("  Códec:        ${Motor.nombreCodec(v)}")
