@@ -188,9 +188,9 @@ val LocalIsTv = staticCompositionLocalOf { false }
 /** Ancho de póster según la pantalla. */
 @Composable
 fun posterWidth(wide: Boolean = false): Dp = when {
-    // En la tele hay mucha anchura y poca altura: carátulas más pequeñas (7 por fila) para que
-    // se vea al menos una fila entera con su título y asome la siguiente
-    LocalIsTv.current -> if (wide) 190.dp else 116.dp
+    // En la tele hay mucha anchura y poca altura: carátulas algo más pequeñas (6 por fila)
+    // para que se vea una fila entera con su título y asome la siguiente
+    LocalIsTv.current -> if (wide) 200.dp else 136.dp
     LocalCompact.current -> if (wide) 200.dp else 112.dp
     else -> if (wide) 240.dp else 150.dp
 }

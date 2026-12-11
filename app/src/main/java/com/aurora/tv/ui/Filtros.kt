@@ -246,11 +246,17 @@ fun recordarFiltro(clave: String, inicial: Filtro = Filtro()): MutableState<Filt
  * de filtros puestos) y selector de vista. Debajo, los filtros puestos se pueden quitar de uno en uno.
  */
 @Composable
-fun BarraFiltros(lista: List<Item>, filtro: Filtro, onCambio: (Filtro) -> Unit) {
+fun BarraFiltros(lista: List<Item>, filtro: Filtro, onCambio: (Filtro) -> Unit, soloSimbolos: Boolean = false) {
     var orden by remember { mutableStateOf(false) }
     var filtros by remember { mutableStateOf(false) }
     var vista by remember { mutableStateOf(false) }
-    LazyRow(
+    // En la tele, como en Jellyfin: tres símbolos redondos (ordenar, filtrar, vista) junto al
+    // título, sin fila propia. El de filtrar se enciende cuando hay algún filtro puesto.
+    if (soloSimbolos) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        BotonBarra(Icons.Rounded.SwapVert, "", false) { orden = true }
+        BotonBarra(Icons.Rounded.FilterList, if (filtro.activos > 0) filtro.activos.toString() else "", filtro.activos > 0) { filtros = true }
+        BotonBarra(Icons.Rounded.GridView, "", false) { vista = true }
+    } else LazyRow(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -369,12 +375,14 @@ private fun BotonBarra(icono: androidx.compose.ui.graphics.vector.ImageVector, t
             .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = if (texto.isEmpty()) 10.dp else 14.dp, vertical = if (texto.isEmpty()) 10.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icono, null, tint = if (marcado) Color.White else JfText, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(texto, color = if (marcado) Color.White else JfText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        if (texto.isNotEmpty()) {
+            Spacer(Modifier.width(6.dp))
+            Text(texto, color = if (marcado) Color.White else JfText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        }
     }
 }
 

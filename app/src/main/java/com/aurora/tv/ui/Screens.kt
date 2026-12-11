@@ -841,7 +841,8 @@ fun Browser(
             // En la tele, ordenar / filtrar / vista van en esta misma línea, junto al título:
             // con una fila propia la cabecera ocupaba media pantalla y las carátulas no cabían
             if (teleBrowser) list?.takeIf { it.isNotEmpty() && !esTeclado(it) }?.let { lista ->
-                Box(Modifier.widthIn(max = 430.dp)) { BarraFiltros(lista, filtro.value) { filtro.value = it } }
+                BarraFiltros(lista, filtro.value, { filtro.value = it }, soloSimbolos = true)
+                Spacer(Modifier.width(14.dp))
             }
             if (allTypes != null && path.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SelectChip("Carpetas", !todo, { todo = false })

@@ -319,11 +319,9 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
                     vpn,
                     onSearch = { go(Dest.BUSCAR) },
                     onListas = { go(Dest.LISTAS) },
-                    onSettings = { go(Dest.AJUSTES) },
-                    secciones = if (isTv) principales(hayCanales, true) else emptyList(),
-                    elegida = dest.takeIf { it in PRINCIPALES },
-                    onSeccion = go
+                    onSettings = { go(Dest.AJUSTES) }
                 )
+                if (isTv && stack.isEmpty()) BottomBar(dest.takeIf { it in PRINCIPALES }, principales(hayCanales, true), onSelect = go)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     content()
                     // Los avisos del plugin van por encima de todo
