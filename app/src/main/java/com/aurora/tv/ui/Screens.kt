@@ -1213,7 +1213,17 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
             if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME && !canal && !libro) scope.launch {
                 // El servidor tarda un instante en guardar la posición al parar
                 delay(600)
-                runCatching { api.item(item.id) }.getOrNull()?.let { porDondeIba = it.resumeTicks }
+                runCatching { api.item(item.id) }.getOrNull()?.let { f ->
+                    porDondeIba = f.resumeTicks
+                    // Y se corrige en las listas guardadas, para que al volver a la biblioteca
+                    // la barrita de progreso y la marca de «visto» estén al día
+                    Memoria.listas.keys.toList().forEach { k ->
+                        val l = Memoria.listas[k] ?: return@forEach
+                        if (l.any { it.id == item.id }) {
+                            Memoria.listas[k] = l.map { if (it.id == item.id) it.copy(resumeTicks = f.resumeTicks, played = f.played) else it }
+                        }
+                    }
+                }
             }
         }
         cicloFicha.lifecycle.addObserver(o)

@@ -288,13 +288,38 @@ class PlayerActivity : ComponentActivity() {
             cargaLosCanales()
         }
         // Un toque en la imagen saca o quita los mandos (y cierra el panel si hay uno abierto)
-        view.setOnClickListener {
+        val alTocar = {
             when {
                 ui.value.panel.isNotBlank() -> ui { copy(panel = "") }
                 ui.value.visible -> ocultaMandos()
                 else -> muestraMandos()
             }
         }
+        // Gestos, como en los reproductores de ahora: un toque saca o quita los mandos; en
+        // películas y series, DOBLE toque a la izquierda retrocede 10 s, a la derecha avanza
+        // 10 s (varios seguidos se suman) y en el centro pausa o reanuda.
+        val gestos = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: android.view.MotionEvent) = true
+            override fun onSingleTapUp(e: android.view.MotionEvent): Boolean {
+                if (live) alTocar()
+                return true
+            }
+            override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
+                if (!live) alTocar()
+                return true
+            }
+            override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+                if (live) return true
+                val ancho = view.width.coerceAtLeast(1)
+                when {
+                    e.x < ancho * 0.35f -> saltaConMando(-1, 0)
+                    e.x > ancho * 0.65f -> saltaConMando(1, 0)
+                    else -> player?.let { it.playWhenReady = !it.playWhenReady }
+                }
+                return true
+            }
+        })
+        view.setOnTouchListener { _, ev -> gestos.onTouchEvent(ev) }
         view.isClickable = true
 
         p.addListener(object : Player.Listener {
@@ -304,6 +329,10 @@ class PlayerActivity : ComponentActivity() {
                     reproduciendoDesde = SystemClock.elapsedRealtime()
                     intentos.getOrNull(intento)?.let { Formatos.recuerda(itemId, it) }
                 }
+            }
+
+            override fun onPlaybackStateChanged(estado: Int) {
+                if (estado == Player.STATE_ENDED && !live) alTerminar()
             }
 
             override fun onRenderedFirstFrame() {
@@ -401,6 +430,7 @@ class PlayerActivity : ComponentActivity() {
         val id = itemId
         if (id != null && ms != null) {
             lifecycleScope.launch { api.reportStart(id, ms) }
+            buscaElSiguienteEpisodio()
             progressJob = lifecycleScope.launch {
                 while (true) {
                     delay(10_000)
@@ -621,6 +651,86 @@ class PlayerActivity : ComponentActivity() {
      * tiene guardado; en los que no lo llevan, el canal no deja moverse y se dice con un aviso
      * en vez de dejar el botón muerto.
      */
+    // ------------------------------------------------------------ avance con el mando y gestos
+    private var destinoPendiente = -1L
+    private var saltoJob: Job? = null
+
+    private fun hora(ms: Long): String {
+        val s = (ms / 1000).coerceAtLeast(0)
+        return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60)
+        else "%02d:%02d".format(s / 60, s % 60)
+    }
+
+    /**
+     * Avance «de cursor» con la cruceta del mando (o con el doble toque): cada pulsación mueve
+     * el punto de destino, se enseña la hora a la que se va a ir y el salto se hace una sola
+     * vez, medio segundo después de soltar. Si se deja pulsado acelera: 10 s, luego 30 s y
+     * luego 1 minuto por paso.
+     */
+    private fun saltaConMando(sentido: Int, repeticiones: Int) {
+        val p = player ?: return
+        if (!p.isCurrentMediaItemSeekable) { salta(sentido * 10_000L); return }
+        val paso = when {
+            repeticiones > 30 -> 60_000L
+            repeticiones > 10 -> 30_000L
+            else -> 10_000L
+        }
+        val fin = p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+        val base = if (destinoPendiente >= 0) destinoPendiente else p.currentPosition
+        val destino = (base + sentido * paso).coerceIn(0L, fin)
+        destinoPendiente = destino
+        val rotulo = (if (sentido > 0) "⏩  " else "⏪  ") + hora(destino) +
+            (if (p.duration > 0) "  /  " + hora(p.duration) else "")
+        ui { copy(posicionMs = destino, aviso = rotulo) }
+        saltoJob?.cancel()
+        saltoJob = lifecycleScope.launch {
+            delay(500)
+            player?.seekTo(destino)
+            destinoPendiente = -1L
+            delay(900)
+            if (ui.value.aviso == rotulo) ui { copy(aviso = "") }
+        }
+    }
+
+    // ------------------------------------------------------------ siguiente episodio
+    private var siguienteEpisodio: Item? = null
+
+    /** Si lo que se ve es un episodio, se busca el siguiente de su temporada para encadenarlo. */
+    private fun buscaElSiguienteEpisodio() {
+        if (live) return
+        val id = itemId ?: return
+        lifecycleScope.launch {
+            runCatching {
+                val yo = api.item(id) ?: return@launch
+                if (yo.type != "Episode") return@launch
+                val serie = yo.seriesId ?: return@launch
+                val temporada = yo.parentId ?: return@launch
+                val episodios = api.episodes(serie, temporada)
+                val i = episodios.indexOfFirst { it.id == yo.id }
+                if (i >= 0) siguienteEpisodio = episodios.getOrNull(i + 1)
+            }
+        }
+    }
+
+    /** Se acabó la película o el episodio: se encadena el siguiente o se vuelve a la ficha. */
+    private fun alTerminar() {
+        val sig = siguienteEpisodio
+        if (sig == null) { finish(); return }
+        siguienteEpisodio = null
+        val nombre = listOfNotNull(
+            sig.parentIndexNumber?.let { t -> sig.indexNumber?.let { e -> "T$t:E$e" } },
+            sig.name
+        ).joinToString(" · ")
+        lifecycleScope.launch {
+            for (s in 5 downTo 1) {
+                ui { copy(aviso = "A continuación en $s s: $nombre   (Atrás para salir)") }
+                delay(1000)
+            }
+            com.aurora.tv.ui.playItem(this@PlayerActivity, api, sig, true, { m -> ui { copy(aviso = m) } })
+            finish()
+        }
+    }
+
     private fun salta(ms: Long) {
         val p = player ?: return
         muestraMandos()
@@ -1310,14 +1420,22 @@ class PlayerActivity : ComponentActivity() {
         if (live && keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
             teclea('0' + (keyCode - KeyEvent.KEYCODE_0)); return true
         }
+        // Películas y series, con los mandos escondidos: izquierda y derecha mueven el cursor
+        // de la película (arriba, abajo u OK sacan los mandos, como siempre)
+        if (!live && !ui.value.visible && ui.value.panel.isBlank() &&
+            (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
+        ) {
+            saltaConMando(if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1, event?.repeatCount ?: 0)
+            return true
+        }
         if (keyCode in DIRECCIONES && !ui.value.visible) {
             muestraMandos()
             return true
         }
         when (keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { p.playWhenReady = !p.playWhenReady; return true }
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { p.seekTo(p.currentPosition + 30_000); return true }
-            KeyEvent.KEYCODE_MEDIA_REWIND -> { p.seekTo((p.currentPosition - 10_000).coerceAtLeast(0)); return true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { saltaConMando(1, (event?.repeatCount ?: 0) + 11); return true }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> { saltaConMando(-1, event?.repeatCount ?: 0); return true }
             KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_PROG_YELLOW -> { muestraMandos(); abrePanel("datos"); return true }
             KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK, KeyEvent.KEYCODE_PROG_BLUE -> { muestraMandos(); abrePanel("audio"); return true }
             KeyEvent.KEYCODE_CAPTIONS -> { muestraMandos(); abrePanel("subs"); return true }
