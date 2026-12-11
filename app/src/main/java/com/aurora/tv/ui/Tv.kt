@@ -255,6 +255,13 @@ fun PantallaDeTv(
         }
     }
 
+    // Mientras hay un canal en marcha la pantalla NO se apaga ni entra en reposo
+    val vistaRaiz = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(enMarcha) {
+        vistaRaiz.keepScreenOn = enMarcha
+        onDispose { vistaRaiz.keepScreenOn = false }
+    }
+
     // Si la app pasa a segundo plano se suelta la conexión del panel (no se queda ocupada)
     val ciclo = androidx.compose.ui.platform.LocalLifecycleOwner.current
     DisposableEffect(ciclo) {
@@ -1098,6 +1105,7 @@ private fun PantallaCompleta(
                     PlayerView(x).apply {
                         player = reproductor
                         useController = false
+                        keepScreenOn = true // la pantalla completa es otra ventana: también se mantiene encendida
                         setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
                     }
                 },
