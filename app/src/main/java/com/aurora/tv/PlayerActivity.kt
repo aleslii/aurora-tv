@@ -21,6 +21,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import com.aurora.tv.ui.AccionesDirecto
 import com.aurora.tv.ui.CuadroDeAura
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
@@ -260,17 +262,36 @@ class PlayerActivity : ComponentActivity() {
                         saltar = { saltaElTramo() }
                     )
                     // En la tele, margen de seguridad: muchos televisores recortan el borde de la imagen
+                    // Con el mando a distancia: al entrar en los botones (OK, o izquierda/derecha
+                    // en directo) el foco va al primer botón; si se abre un panel, a su primera
+                    // opción. Desde ahí la cruceta se mueve por ellos y OK los pulsa.
+                    val focoMandos = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+                    val focoPanel = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+                    androidx.compose.runtime.LaunchedEffect(ui.value.pideFoco, ui.value.panel) {
+                        if (ui.value.pideFoco > 0 && conFoco) {
+                            delay(80)
+                            runCatching { if (ui.value.panel.isNotBlank()) focoPanel.requestFocus() else focoMandos.requestFocus() }
+                        }
+                    }
                     androidx.compose.foundation.layout.Box(
                         if (enTele) androidx.compose.ui.Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 18.dp)
                         else androidx.compose.ui.Modifier.fillMaxSize()
                     ) {
-                    if (live) MandosDeDirecto(api, ui.value, acciones) else MandosDeCine(ui.value, acciones)
+                    androidx.compose.foundation.layout.Box(
+                        androidx.compose.ui.Modifier.fillMaxSize().focusRequester(focoMandos).focusGroup()
+                    ) {
+                        if (live) MandosDeDirecto(api, ui.value, acciones) else MandosDeCine(ui.value, acciones)
+                    }
+                    androidx.compose.foundation.layout.Box(
+                        androidx.compose.ui.Modifier.fillMaxSize().focusRequester(focoPanel).focusGroup()
+                    ) {
                     PanelFlotante(
                         ui.value,
                         onElige = { elige(it) },
                         onCerrar = { ui { copy(panel = "") } },
                         aLaIzquierda = live
                     )
+                    }
                     }
                     cuadro.value?.let { c -> CuadroDeAura(c.titulo, c.texto) { cierraCuadro() } }
                   }
@@ -282,6 +303,13 @@ class PlayerActivity : ComponentActivity() {
         raiz.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         raiz.addView(mandos, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(raiz)
+        vistaVideo = view
+        vistaMandos = mandos
+        // El foco del mando empieza en el vídeo: así las teclas llegan al reproductor (zapear,
+        // mover el cursor…) y solo pasan a los botones cuando se entra en ellos a propósito
+        view.isFocusable = true
+        view.isFocusableInTouchMode = true
+        view.requestFocus()
         ui { copy(titulo = titulo, esDirecto = live) }
 
         if (live) {
@@ -871,7 +899,28 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    // ------------------------------------------------------------ mando a distancia
+    private var vistaVideo: View? = null
+    private var vistaMandos: View? = null
+    /** El mando está «dentro» de los botones: la cruceta se mueve por ellos en vez de zapear. */
+    private var conFoco = false
+
+    /** Saca los mandos y mete el foco del mando en sus botones. */
+    private fun entraEnMandos() {
+        conFoco = true
+        muestraMandos(9000)
+        vistaMandos?.requestFocus()
+        ui { copy(pideFoco = pideFoco + 1) }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Mientras se navega por los botones, cada tecla alarga el tiempo que siguen a la vista
+        if (conFoco && event.action == KeyEvent.ACTION_DOWN && ui.value.visible) muestraMandos(9000)
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun ocultaMandos() {
+        if (conFoco) { conFoco = false; vistaVideo?.requestFocus() }
         ocultarJob?.cancel()
         ui { copy(visible = false, listaVisible = false) }
     }
@@ -1465,6 +1514,24 @@ class PlayerActivity : ComponentActivity() {
             }
             return true
         }
+        // Dentro de los botones: «Atrás» cierra el panel abierto o sale de los botones; una
+        // flecha que llega hasta aquí es que no había más botones hacia ese lado
+        if (conFoco) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_BACK -> {
+                    when {
+                        ui.value.panel.isNotBlank() -> ui { copy(panel = "", pideFoco = pideFoco + 1) }
+                        ui.value.listaVisible -> ui { copy(listaVisible = false) }
+                        else -> ocultaMandos()
+                    }
+                    return true
+                }
+                in DIRECCIONES -> {
+                    if (!ui.value.visible) entraEnMandos()
+                    return true
+                }
+            }
+        }
         val p = player ?: return super.onKeyDown(keyCode, event)
         // Cualquier tecla de moverse saca los mandos (y en directo, les da el foco)
         // Arriba y abajo zapean; cualquier otra tecla de moverse saca los mandos
@@ -1492,8 +1559,9 @@ class PlayerActivity : ComponentActivity() {
             saltaConMando(if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1, event?.repeatCount ?: 0)
             return true
         }
-        if (keyCode in DIRECCIONES && !ui.value.visible) {
-            muestraMandos()
+        // OK, menú y las flechas que no tienen otro uso entran en los botones del reproductor
+        if (keyCode in DIRECCIONES) {
+            entraEnMandos()
             return true
         }
         when (keyCode) {

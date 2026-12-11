@@ -90,6 +90,19 @@ import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.foundation.horizontalScroll
@@ -384,7 +397,17 @@ fun PantallaDeTv(
     // Las letras de esta pantalla no crecen con el tamaño de letra del sistema: así los
     // canales, la categoría y el buscador caben siempre
     val densidad = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(densidad.density, 1f)) {
+    // En la tele se ve desde el sofá: toda la pantalla de TV (lista, buscador, botones) va un
+    // 25 % más grande. Y se maneja con el mando: `focoPlay` es el botón de reproducir, al que
+    // salta el foco al elegir un canal; `focoLista`, la lista de canales.
+    val tele = LocalIsTv.current
+    val focoPlay = remember { FocusRequester() }
+    val focoLista = remember { FocusRequester() }
+    val focoBuscar = remember { FocusRequester() }
+    val focoCampo = remember { FocusRequester() }
+    var buscando by remember { mutableStateOf(false) }
+    BackHandler(enabled = buscando) { buscando = false; runCatching { focoBuscar.requestFocus() } }
+    CompositionLocalProvider(LocalDensity provides Density(densidad.density * (if (tele) 1.25f else 1f), 1f)) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val estrecho = maxWidth < 620.dp
         val compacto = maxHeight < 480.dp
@@ -422,6 +445,13 @@ fun PantallaDeTv(
                             m.height(34.dp).clip(RoundedCornerShape(10.dp))
                                 .background(Color(0x14FFFFFF))
                                 .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(10.dp))
+                                // En la tele el buscador es un botón más: se pasa por encima con
+                                // el mando sin que salte el teclado, y solo al pulsar OK se abre
+                                .then(
+                                    if (tele) Modifier.focusRequester(focoBuscar).focoTv(RoundedCornerShape(10.dp))
+                                        .clickable { buscando = true }
+                                    else Modifier
+                                )
                                 .padding(horizontal = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -431,14 +461,23 @@ fun PantallaDeTv(
                                 if (busca.isEmpty()) {
                                     Text("Buscar", color = JfMuted, fontSize = 11.sp, maxLines = 1)
                                 }
-                                BasicTextField(
-                                    value = busca,
-                                    onValueChange = { busca = it },
-                                    singleLine = true,
-                                    textStyle = TextStyle(fontSize = 11.sp, color = Color.White),
-                                    cursorBrush = SolidColor(JfBlue),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                if (tele && !buscando) {
+                                    Text(busca, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                } else {
+                                    BasicTextField(
+                                        value = busca,
+                                        onValueChange = { busca = it },
+                                        singleLine = true,
+                                        textStyle = TextStyle(fontSize = 11.sp, color = Color.White),
+                                        cursorBrush = SolidColor(JfBlue),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                        keyboardActions = KeyboardActions(onDone = {
+                                            if (tele) { buscando = false; runCatching { focoLista.requestFocus() } }
+                                        }),
+                                        modifier = Modifier.fillMaxWidth().focusRequester(focoCampo)
+                                    )
+                                    if (tele) LaunchedEffect(Unit) { runCatching { focoCampo.requestFocus() } }
+                                }
                             }
                         }
                     }
@@ -517,13 +556,15 @@ fun PantallaDeTv(
                                 if (busca.isBlank()) "No hay canales" else "Ningún canal se llama así"
                             )
                             else -> LazyColumn(
-                                Modifier.fillMaxSize(),
+                                Modifier.fillMaxSize().focusRequester(focoLista).focusGroup(),
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 items(filtrados, key = { it.id }) { c ->
                                     FilaDeFranja(
                                         api = api,
                                         c = c,
+                                        tele = tele,
+                                        focoPlay = focoPlay,
                                         puesto = c.id == elegido?.id,
                                         onElegir = { if (c.isBrowsable) onCanal(c) else { elegido = c; favorito = c.favorite } },
                                         onVer = {
@@ -553,12 +594,14 @@ fun PantallaDeTv(
             // Todo en una sola fila, también en el móvil en vertical
             val botones: List<@Composable () -> Unit> = listOf(
                 {
+                    Box(Modifier.focusRequester(focoPlay)) {
                     BotonDePlay(reproduciendo) {
                         when {
                             !enMarcha -> arranca(elegido)
                             reproduciendo -> reproductor.pause()
                             else -> reproductor.play()
                         }
+                    }
                     }
                 },
                 {
@@ -723,6 +766,8 @@ private fun VisorDeCanal(
                     PlayerView(ctx).apply {
                         player = reproductor
                         useController = false
+                        isFocusable = false
+                        descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
                         setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
                     }
                 },
@@ -989,7 +1034,9 @@ private fun FilaDeFranja(
     c: Item,
     puesto: Boolean,
     onElegir: () -> Unit,
-    onVer: () -> Unit
+    onVer: () -> Unit,
+    tele: Boolean = false,
+    focoPlay: FocusRequester? = null
 ) {
     Row(
         Modifier.fillMaxWidth()
@@ -1003,7 +1050,13 @@ private fun FilaDeFranja(
                 if (puesto) JfBlue.copy(alpha = 0.55f) else Color.Transparent,
                 RoundedCornerShape(9.dp)
             )
-            .focoTv().clickable(onClick = onElegir)
+            // Con el mando: OK en un canal lo pone ya y lleva el foco al botón de reproducir
+            // (desde ahí, a la derecha, están los demás botones); «izquierda» también lleva allí.
+            .then(if (tele && focoPlay != null) Modifier.focusProperties { left = focoPlay } else Modifier)
+            .focoTv(RoundedCornerShape(9.dp))
+            .clickable {
+                if (tele && !c.isBrowsable) { onVer(); runCatching { focoPlay?.requestFocus() } } else onElegir()
+            }
             .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -1033,6 +1086,8 @@ private fun FilaDeFranja(
             Modifier.size(22.dp).clip(CircleShape)
                 .background(JfBlue.copy(alpha = 0.16f))
                 .border(1.dp, JfBlue.copy(alpha = 0.45f), CircleShape)
+                // En la tele este botoncito no coge foco: la fila entera ya pone el canal
+                .focusProperties { canFocus = !tele }
                 .focoTv(CircleShape).clickable(onClick = onVer),
             contentAlignment = Alignment.Center
         ) {
@@ -1126,12 +1181,37 @@ private fun PantallaCompleta(
             }
         }
         var mandos by remember { mutableStateOf(true) }
-        LaunchedEffect(mandos, reproduciendo, c?.id, panel, aspecto) {
-            if (mandos && reproduciendo && panel.isBlank()) { delay(4000); mandos = false }
+        // ---- manejo con el mando a distancia
+        val tele = LocalIsTv.current
+        val focoRaiz = remember { FocusRequester() }
+        val focoPlay = remember { FocusRequester() }
+        var tecla by remember { mutableStateOf(0) }       // cada pulsación alarga el tiempo de los mandos
+        LaunchedEffect(mandos, reproduciendo, c?.id, panel, aspecto, tecla) {
+            if (mandos && reproduciendo && panel.isBlank()) { delay(if (tele) 7000 else 4000); mandos = false }
+        }
+        // Con los mandos a la vista el foco va al botón de reproducir; escondidos, a la pantalla
+        LaunchedEffect(mandos) {
+            if (!tele) return@LaunchedEffect
+            delay(60)
+            runCatching { if (mandos) focoPlay.requestFocus() else focoRaiz.requestFocus() }
         }
         val etiquetaAspecto = when (aspecto) { 1 -> "Zoom"; 2 -> "Rellenar"; else -> "Ajustar" }
         Box(
             Modifier.fillMaxSize().background(Color.Black)
+                .focusRequester(focoRaiz)
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type != KeyEventType.KeyDown || ev.key == Key.Back) return@onPreviewKeyEvent false
+                    tecla++
+                    if (mandos) return@onPreviewKeyEvent false // los mandos están: la tecla navega por ellos
+                    // Mandos escondidos: arriba y abajo cambian de canal; lo demás saca los mandos
+                    when (ev.key) {
+                        Key.DirectionUp, Key.ChannelUp -> onAnterior()
+                        Key.DirectionDown, Key.ChannelDown -> onSiguiente()
+                        else -> mandos = true
+                    }
+                    true
+                }
+                .focusable()
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                     mandos = !mandos
                 }
@@ -1141,6 +1221,9 @@ private fun PantallaCompleta(
                     PlayerView(x).apply {
                         player = reproductor
                         useController = false
+                        // El vídeo no coge el foco del mando: se lo quedan los botones
+                        isFocusable = false
+                        descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
                         keepScreenOn = true // la pantalla completa es otra ventana: también se mantiene encendida
                         setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
                     }
@@ -1210,7 +1293,7 @@ private fun PantallaCompleta(
                         Box(
                             Modifier.size(46.dp)
                                 .shadow(10.dp, CircleShape, ambientColor = JfBlue, spotColor = JfPurple)
-                                .clip(CircleShape).background(JfGradient).focoTv(CircleShape).clickable(onClick = onAlternar),
+                                .clip(CircleShape).background(JfGradient).focusRequester(focoPlay).focoTv(CircleShape).clickable(onClick = onAlternar),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(

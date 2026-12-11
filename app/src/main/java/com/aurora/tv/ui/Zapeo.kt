@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
@@ -139,7 +140,9 @@ data class EstadoDirecto(
     /** Punto al que se va a saltar con el mando (para enseñar su miniatura); -1 = ninguno. */
     val previaMs: Long = -1,
     /** Texto del botón de saltar («Saltar intro», «Siguiente episodio»…); vacío = no se enseña. */
-    val saltar: String = ""
+    val saltar: String = "",
+    /** Sube cada vez que el mando a distancia entra en los botones: hay que darles el foco. */
+    val pideFoco: Int = 0
 )
 
 /** Punto por el que va el dedo al arrastrar la barra de avance; -1 = no se está arrastrando. */
@@ -1024,7 +1027,8 @@ fun PanelFlotante(
         "velocidad" -> "VELOCIDAD"
         else -> "INFORMACIÓN TÉCNICA"
     }
-    Box(Modifier.fillMaxSize().clickable(onClick = onCerrar)) {
+    // El fondo cierra el panel al tocarlo, pero no coge el foco del mando: se lo quedan las opciones
+    Box(Modifier.fillMaxSize().focusProperties { canFocus = false }.clickable(onClick = onCerrar)) {
         Column(
             // En la tele sale a la izquierda, porque la derecha la ocupa el zapeo
             Modifier.align(if (aLaIzquierda) Alignment.BottomStart else Alignment.BottomEnd)
