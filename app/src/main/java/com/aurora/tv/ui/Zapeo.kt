@@ -51,6 +51,9 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
@@ -128,8 +131,19 @@ data class EstadoDirecto(
     val opciones: List<Opcion> = emptyList(),
     val datos: List<Pair<String, String>> = emptyList(),
     /** Volumen del aparato, de 0 a 1, para el deslizador de la barra. */
-    val volumen: Float = 0.6f
+    val volumen: Float = 0.6f,
+
+    // ---- cine: miniaturas de avance y botón de saltar intro / créditos
+    val trick: com.aurora.tv.Trick? = null,
+    val trickBase: String = "",
+    /** Punto al que se va a saltar con el mando (para enseñar su miniatura); -1 = ninguno. */
+    val previaMs: Long = -1,
+    /** Texto del botón de saltar («Saltar intro», «Siguiente episodio»…); vacío = no se enseña. */
+    val saltar: String = ""
 )
+
+/** Punto por el que va el dedo al arrastrar la barra de avance; -1 = no se está arrastrando. */
+val previaDeArrastre = mutableStateOf(-1L)
 
 /** Lo que se puede hacer desde los mandos. */
 class AccionesDirecto(
@@ -148,7 +162,8 @@ class AccionesDirecto(
     val imagen: () -> Unit,
     val favorito: () -> Unit,
     val datos: () -> Unit,
-    val lista: () -> Unit
+    val lista: () -> Unit,
+    val saltar: () -> Unit = {}
 )
 
 /**
@@ -843,6 +858,26 @@ fun MandosDeCine(e: EstadoDirecto, a: AccionesDirecto) {
         ) {
             TarjetaDeMandos(e, a) {}
         }
+        // La miniatura del punto al que se va (arrastrando con el dedo o con la cruceta)
+        val previa = if (previaDeArrastre.value >= 0) previaDeArrastre.value else e.previaMs
+        if (previa >= 0 && e.trick != null && e.trickBase.isNotBlank()) {
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (e.visible) 190.dp else 96.dp)) {
+                Miniatura(e, previa)
+            }
+        }
+        // Saltar intro / créditos: siempre a la vista mientras dure el tramo, aunque los mandos
+        // estén escondidos (con el mando, OK lo pulsa)
+        if (e.saltar.isNotBlank()) {
+            Box(
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(end = 22.dp, bottom = if (e.visible) 190.dp else 36.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xF2FFFFFF))
+                    .border(2.dp, JfGradient, RoundedCornerShape(50))
+                    .clickable(onClick = a.saltar)
+                    .padding(horizontal = 20.dp, vertical = 11.dp)
+            ) { Text(e.saltar, color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Black) }
+        }
         if (e.aviso.isNotBlank()) {
             Box(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 130.dp, start = 22.dp, end = 22.dp)
@@ -852,6 +887,36 @@ fun MandosDeCine(e: EstadoDirecto, a: AccionesDirecto) {
                 Text(e.aviso, color = Color.White, fontSize = 13.sp, lineHeight = 18.sp)
             }
         }
+    }
+}
+
+/** Una miniatura de avance: el recorte que toca de la hoja de miniaturas del servidor. */
+@Composable
+private fun Miniatura(e: EstadoDirecto, ms: Long) {
+    val t = e.trick ?: return
+    val n = (ms / t.intervaloMs).toInt().coerceIn(0, t.total - 1)
+    val porHoja = t.columnas * t.filas
+    val hoja = n / porHoja
+    val col = (n % porHoja) % t.columnas
+    val fila = (n % porHoja) / t.columnas
+    val w = 184.dp
+    val h = w * t.alto / t.ancho
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(w, h).clip(RoundedCornerShape(10.dp)).background(Color.Black)
+                .border(2.dp, Color.White, RoundedCornerShape(10.dp))
+        ) {
+            AsyncImage(
+                model = e.trickBase.replace("%d", hoja.toString()), contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier
+                    .wrapContentSize(Alignment.TopStart, unbounded = true)
+                    .offset(x = -(w * col), y = -(h * fila))
+                    .requiredSize(w * t.columnas, h * t.filas)
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(reloj(ms), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black)
     }
 }
 
@@ -894,10 +959,19 @@ private fun BarraDeAvance(e: EstadoDirecto, onBuscar: (Long) -> Unit) {
                 .pointerInput(total, e.esDirecto) {
                     if (e.esDirecto) return@pointerInput
                     detectHorizontalDragGestures(
-                        onDragStart = { p -> arrastre = (p.x / ancho).coerceIn(0f, 1f) },
-                        onDragEnd = { arrastre?.let { buscar((total * it).toLong()) }; arrastre = null },
-                        onDragCancel = { arrastre = null }
-                    ) { cambio, _ -> arrastre = (cambio.position.x / ancho).coerceIn(0f, 1f) }
+                        onDragStart = { p ->
+                            arrastre = (p.x / ancho).coerceIn(0f, 1f)
+                            previaDeArrastre.value = (total * (arrastre ?: 0f)).toLong()
+                        },
+                        onDragEnd = {
+                            arrastre?.let { buscar((total * it).toLong()) }
+                            arrastre = null; previaDeArrastre.value = -1L
+                        },
+                        onDragCancel = { arrastre = null; previaDeArrastre.value = -1L }
+                    ) { cambio, _ ->
+                        arrastre = (cambio.position.x / ancho).coerceIn(0f, 1f)
+                        previaDeArrastre.value = (total * (arrastre ?: 0f)).toLong()
+                    }
                 },
             contentAlignment = Alignment.CenterStart
         ) {

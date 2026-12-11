@@ -93,3 +93,13 @@ data class MediaSource(
 
 /** Canal de una lista IPTV (M3U). */
 data class M3uChannel(val name: String, val url: String, val group: String, val logo: String?)
+
+
+/** Un tramo marcado en el servidor: «Intro», «Outro» (créditos), «Recap», «Preview», «Commercial». */
+class Tramo(val tipo: String, val iniMs: Long, val finMs: Long)
+
+/**
+ * Las miniaturas que Jellyfin genera para moverse por un vídeo («trickplay»): hojas con
+ * `columnas` x `filas` miniaturas de `ancho` x `alto`, una cada `intervaloMs`.
+ */
+class Trick(val ancho: Int, val alto: Int, val columnas: Int, val filas: Int, val total: Int, val intervaloMs: Long)

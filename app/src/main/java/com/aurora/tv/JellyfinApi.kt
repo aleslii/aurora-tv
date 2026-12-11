@@ -209,6 +209,37 @@ class JellyfinApi(private val prefs: Prefs) {
     suspend fun episodes(seriesId: String, seasonId: String): List<Item> =
         parseItems(call("GET", "/Shows/$seriesId/Episodes?userId=$userId&seasonId=$seasonId&Fields=$fields"))
 
+    /** El episodio dado y el que le sigue, aunque esté en la temporada siguiente. */
+    suspend fun episodiosDesde(seriesId: String, id: String): List<Item> =
+        parseItems(call("GET", "/Shows/$seriesId/Episodes?userId=$userId&StartItemId=$id&Limit=2&Fields=$fields"))
+
+    /** Intro, créditos, resumen… si el servidor los tiene marcados; si no, lista vacía. */
+    suspend fun tramos(id: String): List<Tramo> = runCatching {
+        val a = JSONObject(call("GET", "/MediaSegments/$id")).optJSONArray("Items") ?: return@runCatching emptyList()
+        (0 until a.length()).mapNotNull { i ->
+            val o = a.getJSONObject(i)
+            val ini = o.optLong("StartTicks", -1) / 10_000
+            val fin = o.optLong("EndTicks", -1) / 10_000
+            if (ini < 0 || fin <= ini) null else Tramo(o.optString("Type"), ini, fin)
+        }
+    }.getOrDefault(emptyList())
+
+    /** Las miniaturas de avance del vídeo, si el servidor las ha generado (se coge el ancho más cercano a 320). */
+    suspend fun trickplay(id: String): Trick? = runCatching {
+        val t = JSONObject(call("GET", "/Users/$userId/Items/$id?Fields=Trickplay")).optJSONObject("Trickplay") ?: return@runCatching null
+        val porFuente = t.keys().asSequence().mapNotNull { t.optJSONObject(it) }.firstOrNull() ?: return@runCatching null
+        val o = porFuente.keys().asSequence().mapNotNull { porFuente.optJSONObject(it) }
+            .minByOrNull { kotlin.math.abs(it.optInt("Width", 0) - 320) } ?: return@runCatching null
+        val tr = Trick(
+            o.optInt("Width"), o.optInt("Height"), o.optInt("TileWidth"), o.optInt("TileHeight"),
+            o.optInt("ThumbnailCount"), o.optLong("Interval")
+        )
+        if (tr.ancho <= 0 || tr.alto <= 0 || tr.columnas <= 0 || tr.filas <= 0 || tr.total <= 0 || tr.intervaloMs <= 0) null else tr
+    }.getOrNull()
+
+    /** Dirección de una hoja de miniaturas, con «%d» donde va el número de hoja. */
+    fun trickplayBase(id: String, ancho: Int): String = "$server/Videos/$id/Trickplay/$ancho/%d.jpg?api_key=$token"
+
     suspend fun liveChannels(): List<Item> =
         parseItems(call("GET", "/LiveTv/Channels?userId=$userId&EnableImages=true&SortBy=SortName&Limit=1000"))
 

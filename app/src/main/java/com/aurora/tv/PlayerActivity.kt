@@ -256,7 +256,8 @@ class PlayerActivity : ComponentActivity() {
                         imagen = { cambiaRelacion() },
                         favorito = { marcaFavorito() },
                         datos = { abrePanel("datos") },
-                        lista = { ui { copy(listaVisible = !listaVisible) }; muestraMandos() }
+                        lista = { ui { copy(listaVisible = !listaVisible) }; muestraMandos() },
+                        saltar = { saltaElTramo() }
                     )
                     // En la tele, margen de seguridad: muchos televisores recortan el borde de la imagen
                     androidx.compose.foundation.layout.Box(
@@ -431,6 +432,7 @@ class PlayerActivity : ComponentActivity() {
         if (id != null && ms != null) {
             lifecycleScope.launch { api.reportStart(id, ms) }
             buscaElSiguienteEpisodio()
+            if (!live) arrancaElCine(id)
             progressJob = lifecycleScope.launch {
                 while (true) {
                     delay(10_000)
@@ -681,15 +683,66 @@ class PlayerActivity : ComponentActivity() {
         destinoPendiente = destino
         val rotulo = (if (sentido > 0) "⏩  " else "⏪  ") + hora(destino) +
             (if (p.duration > 0) "  /  " + hora(p.duration) else "")
-        ui { copy(posicionMs = destino, aviso = rotulo) }
+        ui { copy(posicionMs = destino, previaMs = destino, aviso = rotulo) }
         saltoJob?.cancel()
         saltoJob = lifecycleScope.launch {
             delay(500)
             player?.seekTo(destino)
             destinoPendiente = -1L
+            ui { copy(previaMs = -1L) }
             delay(900)
             if (ui.value.aviso == rotulo) ui { copy(aviso = "") }
         }
+    }
+
+    // ------------------------------------------------------------ cine: reloj, tramos, miniaturas
+    private var tramos: List<Tramo> = emptyList()
+    private var tramoActivo: Tramo? = null
+
+    /**
+     * Lo que hace falta para películas y series: el reloj que mueve la barra de avance (sin él
+     * la barra no sabía ni la duración y no servía para moverse), los tramos de intro y
+     * créditos que tenga marcados el servidor y las miniaturas de avance.
+     */
+    private fun arrancaElCine(id: String) {
+        lifecycleScope.launch {
+            tramos = api.tramos(id)
+            api.trickplay(id)?.let { t -> ui { copy(trick = t, trickBase = api.trickplayBase(id, t.ancho)) } }
+        }
+        lifecycleScope.launch {
+            while (true) {
+                delay(500)
+                val p = player ?: break
+                val pos = p.currentPosition
+                val t = tramos.firstOrNull { pos >= it.iniMs && pos < it.finMs - 1500 }
+                tramoActivo = t
+                val boton = when (t?.tipo) {
+                    null -> ""
+                    "Intro" -> "Saltar intro"
+                    "Recap" -> "Saltar resumen"
+                    "Outro" -> if (siguienteEpisodio != null) "Siguiente episodio" else "Saltar créditos"
+                    else -> "Saltar"
+                }
+                ui {
+                    copy(
+                        // Mientras hay un salto pendiente manda el destino, no la posición real
+                        posicionMs = if (destinoPendiente >= 0) destinoPendiente else pos,
+                        duracionMs = p.duration.coerceAtLeast(0),
+                        reproduciendo = p.playWhenReady,
+                        saltar = boton
+                    )
+                }
+            }
+        }
+    }
+
+    private fun saltaElTramo() {
+        val t = tramoActivo ?: return
+        val p = player ?: return
+        ui { copy(saltar = "") }
+        if (t.tipo == "Outro") {
+            if (siguienteEpisodio != null) empiezaElSiguiente(cuentaAtras = false) else finish()
+        } else p.seekTo(t.finMs)
     }
 
     // ------------------------------------------------------------ siguiente episodio
@@ -704,25 +757,29 @@ class PlayerActivity : ComponentActivity() {
                 val yo = api.item(id) ?: return@launch
                 if (yo.type != "Episode") return@launch
                 val serie = yo.seriesId ?: return@launch
-                val temporada = yo.parentId ?: return@launch
-                val episodios = api.episodes(serie, temporada)
-                val i = episodios.indexOfFirst { it.id == yo.id }
-                if (i >= 0) siguienteEpisodio = episodios.getOrNull(i + 1)
+                // El siguiente de la serie, aunque sea el primero de la temporada siguiente
+                val dos = api.episodiosDesde(serie, yo.id)
+                val i = dos.indexOfFirst { it.id == yo.id }
+                siguienteEpisodio = if (i >= 0) dos.getOrNull(i + 1) else null
             }
         }
     }
 
     /** Se acabó la película o el episodio: se encadena el siguiente o se vuelve a la ficha. */
     private fun alTerminar() {
-        val sig = siguienteEpisodio
-        if (sig == null) { finish(); return }
+        if (siguienteEpisodio == null) { finish(); return }
+        empiezaElSiguiente(cuentaAtras = true)
+    }
+
+    private fun empiezaElSiguiente(cuentaAtras: Boolean) {
+        val sig = siguienteEpisodio ?: return
         siguienteEpisodio = null
         val nombre = listOfNotNull(
             sig.parentIndexNumber?.let { t -> sig.indexNumber?.let { e -> "T$t:E$e" } },
             sig.name
         ).joinToString(" · ")
         lifecycleScope.launch {
-            for (s in 5 downTo 1) {
+            if (cuentaAtras) for (s in 5 downTo 1) {
                 ui { copy(aviso = "A continuación en $s s: $nombre   (Atrás para salir)") }
                 delay(1000)
             }
@@ -1419,6 +1476,13 @@ class PlayerActivity : ComponentActivity() {
         }
         if (live && keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
             teclea('0' + (keyCode - KeyEvent.KEYCODE_0)); return true
+        }
+        // Con el botón de «Saltar intro / créditos» a la vista y los mandos escondidos, OK lo pulsa
+        if (!live && !ui.value.visible && ui.value.saltar.isNotBlank() &&
+            (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
+        ) {
+            saltaElTramo()
+            return true
         }
         // Películas y series, con los mandos escondidos: izquierda y derecha mueven el cursor
         // de la película (arriba, abajo u OK sacan los mandos, como siempre)
