@@ -862,7 +862,7 @@ fun Browser(
                 // La barra de ordenar y filtrar sale SIEMPRE en una biblioteca, igual que en
                 // Jellyfin: antes desaparecía en cuanto la carpeta solo tenía subcarpetas, y por
                 // eso en SERIES no había manera de ordenar por episodio.
-                if (!teleBrowser) BarraFiltros(l, filtro.value) { filtro.value = it }
+                if (!teleBrowser) BarraFiltros(l, filtro.value, { filtro.value = it })
                 val vista = aplicar(l, filtro.value)
                 if (vista.isEmpty()) Message("Ningún elemento con estos filtros")
                 else ItemGrid(
