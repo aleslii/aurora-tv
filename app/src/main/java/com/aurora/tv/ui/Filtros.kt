@@ -215,8 +215,29 @@ fun aplicar(lista: List<Item>, f: Filtro): List<Item> {
 /** Filtro de esta carpeta, recordado durante la sesión. */
 @Composable
 fun recordarFiltro(clave: String, inicial: Filtro = Filtro()): MutableState<Filtro> {
-    val estado = remember(clave) { mutableStateOf(Memoria.filtros[clave] ?: inicial) }
-    LaunchedEffect(clave, estado.value) { Memoria.filtros[clave] = estado.value }
+    // El orden y la vista elegidos se guardan en el aparato: al cerrar la app y volver a
+    // entrar, cada biblioteca o carpeta sigue ordenada como se dejó. (Los filtros de género,
+    // año… no se guardan a propósito: al volver otro día se espera ver la biblioteca entera.)
+    val guardado = androidx.compose.ui.platform.LocalContext.current
+        .getSharedPreferences("aura_orden", android.content.Context.MODE_PRIVATE)
+    val estado = remember(clave) {
+        mutableStateOf(
+            Memoria.filtros[clave] ?: run {
+                val t = guardado.getString(clave, null)?.split('|')
+                val o = t?.getOrNull(0)?.let { n -> Orden.entries.firstOrNull { it.name == n } }
+                val m = t?.getOrNull(2)?.let { n -> Mirada.entries.firstOrNull { it.name == n } }
+                if (o == null) inicial else inicial.copy(orden = o, desc = t.getOrNull(1) == "1", mirada = m ?: inicial.mirada)
+            }
+        )
+    }
+    LaunchedEffect(clave, estado.value) {
+        val f = estado.value
+        Memoria.filtros[clave] = f
+        val nuevo = f.orden.name + "|" + (if (f.desc) "1" else "0") + "|" + f.mirada.name
+        if (guardado.getString(clave, null) != nuevo &&
+            (guardado.contains(clave) || f.orden != inicial.orden || f.desc != inicial.desc || f.mirada != inicial.mirada)
+        ) guardado.edit().putString(clave, nuevo).apply()
+    }
     return estado
 }
 
