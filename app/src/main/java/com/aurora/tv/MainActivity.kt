@@ -319,9 +319,11 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
                     vpn,
                     onSearch = { go(Dest.BUSCAR) },
                     onListas = { go(Dest.LISTAS) },
-                    onSettings = { go(Dest.AJUSTES) }
+                    onSettings = { go(Dest.AJUSTES) },
+                    secciones = if (isTv) principales(hayCanales, true) else emptyList(),
+                    elegida = dest.takeIf { it in PRINCIPALES },
+                    onSeccion = go
                 )
-                if (isTv && stack.isEmpty()) BottomBar(dest.takeIf { it in PRINCIPALES }, principales(hayCanales, true), onSelect = go)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     content()
                     // Los avisos del plugin van por encima de todo
@@ -369,11 +371,34 @@ private fun VpnBadge(vpn: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TopBar(vpn: Boolean, onSearch: () -> Unit, onListas: () -> Unit, onSettings: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun TopBar(
+    vpn: Boolean, onSearch: () -> Unit, onListas: () -> Unit, onSettings: () -> Unit,
+    // En la tele las secciones van AQUÍ, en la misma línea que la marca: una tele tiene muy
+    // poca altura útil y una segunda barra entera se comía media carátula.
+    secciones: List<Dest> = emptyList(), elegida: Dest? = null, onSeccion: (Dest) -> Unit = {}
+) {
+    Row(Modifier.fillMaxWidth().height(if (secciones.isEmpty()) 60.dp else 50.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         LogoMark(30.dp)
         Spacer(Modifier.width(10.dp))
         Marca()
+        if (secciones.isNotEmpty()) {
+            Spacer(Modifier.width(22.dp))
+            secciones.forEach { d ->
+                val sel = d == elegida
+                Row(
+                    Modifier.padding(end = 6.dp).clip(RoundedCornerShape(50))
+                        .then(if (sel) Modifier.background(JfGradient) else Modifier)
+                        .focoTv(RoundedCornerShape(50)).clickable { onSeccion(d) }
+                        .padding(horizontal = 13.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(d.icon, null, tint = if (sel) Color.White else JfMuted, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(d.label, color = if (sel) Color.White else JfMuted, fontSize = 13.sp,
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                }
+            }
+        }
         Spacer(Modifier.weight(1f))
         VpnBadge(vpn, onSettings)
         Spacer(Modifier.width(6.dp))

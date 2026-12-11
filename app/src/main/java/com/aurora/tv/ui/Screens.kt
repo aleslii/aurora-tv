@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -252,12 +253,13 @@ fun RoundIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, descr
 /** Cabecera con flecha de volver y título. */
 @Composable
 fun BackHeader(title: String, onBack: (() -> Unit)?, trailing: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val tele = LocalIsTv.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (tele) 3.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
             RoundIconButton(Icons.Rounded.ArrowBack, "Volver", onBack)
             Spacer(Modifier.width(10.dp))
         }
-        Text(title, color = Color.White, fontSize = if (LocalCompact.current) 20.sp else 24.sp, fontWeight = FontWeight.Black,
+        Text(title, color = Color.White, fontSize = if (LocalCompact.current || tele) 20.sp else 24.sp, fontWeight = FontWeight.Black,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         trailing()
     }
@@ -810,6 +812,7 @@ fun Browser(
     var error by remember(claveLista) { mutableStateOf("") }
 
     BackHandler(enabled = path.isNotEmpty()) { path.removeAt(path.lastIndex) }
+    val teleBrowser = LocalIsTv.current
 
     LaunchedEffect(claveLista) {
         if (list != null) return@LaunchedEffect
@@ -835,6 +838,11 @@ fun Browser(
             title = if (path.isEmpty()) root.name else path.joinToString(" › ") { it.name },
             onBack = if (path.isNotEmpty()) ({ path.removeAt(path.lastIndex); Unit }) else onBack
         ) {
+            // En la tele, ordenar / filtrar / vista van en esta misma línea, junto al título:
+            // con una fila propia la cabecera ocupaba media pantalla y las carátulas no cabían
+            if (teleBrowser) list?.takeIf { it.isNotEmpty() && !esTeclado(it) }?.let { lista ->
+                Box(Modifier.widthIn(max = 430.dp)) { BarraFiltros(lista, filtro.value) { filtro.value = it } }
+            }
             if (allTypes != null && path.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SelectChip("Carpetas", !todo, { todo = false })
                 SelectChip("Todo", todo, { todo = true })
@@ -853,7 +861,7 @@ fun Browser(
                 // La barra de ordenar y filtrar sale SIEMPRE en una biblioteca, igual que en
                 // Jellyfin: antes desaparecía en cuanto la carpeta solo tenía subcarpetas, y por
                 // eso en SERIES no había manera de ordenar por episodio.
-                BarraFiltros(l, filtro.value) { filtro.value = it }
+                if (!teleBrowser) BarraFiltros(l, filtro.value) { filtro.value = it }
                 val vista = aplicar(l, filtro.value)
                 if (vista.isEmpty()) Message("Ningún elemento con estos filtros")
                 else ItemGrid(
