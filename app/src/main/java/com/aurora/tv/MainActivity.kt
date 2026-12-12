@@ -282,6 +282,8 @@ fun MainScreen(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: () 
         Avisos.arranca(prefs)
         onDispose { }
     }
+    // Y se le dice qué sabe hacer este aparato, para que salga bien en el panel del servidor
+    LaunchedEffect(Unit) { api.anunciaElAparato() }
 
     val content: @Composable () -> Unit = {
         val top = stack.lastOrNull()

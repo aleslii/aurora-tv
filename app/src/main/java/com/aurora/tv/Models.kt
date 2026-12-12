@@ -71,7 +71,10 @@ data class MediaSource(
     val bitDepth: Int?,
     val audioCodec: String?,
     val audioChannels: Int?,
-    val audioProfile: String?
+    val audioProfile: String?,
+    /** Con qué número conoce el servidor esta reproducción (lo da él al pedir la ficha). */
+    val playSessionId: String? = null,
+    val audioIndex: Int? = null
 ) {
     val resolutionLabel: String
         get() = when {

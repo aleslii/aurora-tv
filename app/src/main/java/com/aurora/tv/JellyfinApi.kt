@@ -327,7 +327,9 @@ class JellyfinApi(private val prefs: Prefs) {
             bitDepth = video?.let { if (it.has("BitDepth")) it.optInt("BitDepth") else null },
             audioCodec = audio?.optString("Codec", "")?.ifBlank { null },
             audioChannels = audio?.let { if (it.has("Channels")) it.optInt("Channels") else null },
-            audioProfile = audio?.optString("Profile", "")?.ifBlank { null }
+            audioProfile = audio?.optString("Profile", "")?.ifBlank { null },
+            playSessionId = j.optString("PlaySessionId", "").ifBlank { null },
+            audioIndex = audio?.let { if (it.has("Index")) it.optInt("Index") else null }
         )
     }
 
@@ -335,16 +337,42 @@ class JellyfinApi(private val prefs: Prefs) {
     fun directStreamUrl(itemId: String, ms: MediaSource): String {
         var u = "$server/Videos/$itemId/stream?static=true&mediaSourceId=${enc(ms.id)}&deviceId=${enc(prefs.deviceId)}&api_key=$token"
         if (ms.liveStreamId != null) u += "&liveStreamId=" + enc(ms.liveStreamId)
+        if (ms.playSessionId != null) u += "&playSessionId=" + enc(ms.playSessionId)
         return u
     }
 
     // ---------------------------------------------------------------- informe de reproducción (para «seguir viendo»)
-    suspend fun reportStart(itemId: String, ms: MediaSource) = runCatching {
-        call("POST", "/Sessions/Playing", JSONObject().put("ItemId", itemId).put("MediaSourceId", ms.id).put("PlayMethod", "DirectPlay").put("CanSeek", true).toString())
+    /**
+     * El informe completo, como lo mandan las apps oficiales: con él el servidor enseña en su panel
+     * («Dispositivos activos») qué se está viendo en AURA, por dónde va y que es reproducción directa.
+     */
+    private fun informe(itemId: String, ms: MediaSource, positionMs: Long, paused: Boolean): JSONObject {
+        val b = JSONObject()
+            .put("ItemId", itemId).put("MediaSourceId", ms.id)
+            .put("PlayMethod", "DirectPlay").put("CanSeek", true)
+            .put("PositionTicks", positionMs * 10_000).put("IsPaused", paused).put("IsMuted", false)
+            .put("VolumeLevel", 100).put("RepeatMode", "RepeatNone").put("PlaybackOrder", "Default")
+        if (ms.playSessionId != null) b.put("PlaySessionId", ms.playSessionId)
+        if (ms.liveStreamId != null) b.put("LiveStreamId", ms.liveStreamId)
+        if (ms.audioIndex != null) b.put("AudioStreamIndex", ms.audioIndex)
+        return b
+    }
+
+    /** Le dice al servidor qué sabe hacer este aparato (así sale bien en su lista de dispositivos). */
+    suspend fun anunciaElAparato() = runCatching {
+        call("POST", "/Sessions/Capabilities/Full", JSONObject()
+            .put("PlayableMediaTypes", JSONArray().put("Video").put("Audio"))
+            .put("SupportedCommands", JSONArray().put("DisplayMessage"))
+            .put("SupportsMediaControl", false)
+            .put("SupportsPersistentIdentifier", true).toString())
+    }
+
+    suspend fun reportStart(itemId: String, ms: MediaSource, positionMs: Long = 0) = runCatching {
+        call("POST", "/Sessions/Playing", informe(itemId, ms, positionMs, false).toString())
     }
 
     suspend fun reportProgress(itemId: String, ms: MediaSource, positionMs: Long, paused: Boolean) = runCatching {
-        call("POST", "/Sessions/Playing/Progress", JSONObject().put("ItemId", itemId).put("MediaSourceId", ms.id).put("PlayMethod", "DirectPlay").put("PositionTicks", positionMs * 10_000).put("IsPaused", paused).toString())
+        call("POST", "/Sessions/Playing/Progress", informe(itemId, ms, positionMs, paused).put("EventName", "TimeUpdate").toString())
     }
 
     /** Se ha salido de un canal antes de que diera imagen: el servidor no debe mandar luego el
@@ -354,6 +382,7 @@ class JellyfinApi(private val prefs: Prefs) {
     suspend fun reportStop(itemId: String, ms: MediaSource, positionMs: Long) = runCatching {
         val b = JSONObject().put("ItemId", itemId).put("MediaSourceId", ms.id).put("PositionTicks", positionMs * 10_000)
         if (ms.liveStreamId != null) b.put("LiveStreamId", ms.liveStreamId)
+        if (ms.playSessionId != null) b.put("PlaySessionId", ms.playSessionId)
         call("POST", "/Sessions/Playing/Stopped", b.toString())
     }
 
