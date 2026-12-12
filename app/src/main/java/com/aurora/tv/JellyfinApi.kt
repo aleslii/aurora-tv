@@ -18,6 +18,32 @@ class ApiException(val code: Int, message: String) : IOException(message)
  */
 class JellyfinApi(private val prefs: Prefs) {
 
+    companion object {
+        /** Qué contestó el servidor al último aviso de reproducción (se enseña en «Información»). */
+        @Volatile var ultimoInforme = "ninguno todavía"
+    }
+
+    private fun apunta(que: String, r: Result<*>) {
+        ultimoInforme = r.fold({ "$que: aceptado" }, { "$que: RECHAZADO · ${it.message ?: it.javaClass.simpleName}".take(160) })
+    }
+
+    /**
+     * Cómo ve el servidor a este aparato ahora mismo: lo mismo que enseña su panel de control en
+     * «Dispositivos activos». Sirve para saber si el fallo está en el aviso o en el servidor.
+     */
+    suspend fun loQueVeElServidor(): String = runCatching {
+        val a = JSONArray(call("GET", "/Sessions?deviceId=${enc(prefs.deviceId)}"))
+        if (a.length() == 0) return@runCatching "no tiene ninguna sesión de este aparato"
+        (0 until a.length()).joinToString(" | ") { i ->
+            val s = a.getJSONObject(i)
+            val viendo = s.optJSONObject("NowPlayingItem")?.optString("Name")
+            val modo = s.optJSONObject("PlayState")?.optString("PlayMethod").orEmpty()
+            "${s.optString("Client")} ${s.optString("ApplicationVersion")}: " +
+                (if (viendo != null) "viendo «$viendo» $modo" else "sin nada puesto") +
+                (if (s.optBoolean("IsActive", true)) "" else " (inactiva)")
+        }
+    }.getOrElse { "no se pudo preguntar · ${it.message ?: it.javaClass.simpleName}".take(160) }
+
     private val server get() = prefs.server
     private val token get() = prefs.token
     private val userId get() = prefs.userId
@@ -369,11 +395,11 @@ class JellyfinApi(private val prefs: Prefs) {
 
     suspend fun reportStart(itemId: String, ms: MediaSource, positionMs: Long = 0) = runCatching {
         call("POST", "/Sessions/Playing", informe(itemId, ms, positionMs, false).toString())
-    }
+    }.also { apunta("inicio", it) }
 
     suspend fun reportProgress(itemId: String, ms: MediaSource, positionMs: Long, paused: Boolean) = runCatching {
         call("POST", "/Sessions/Playing/Progress", informe(itemId, ms, positionMs, paused).put("EventName", "TimeUpdate").toString())
-    }
+    }.also { apunta("avance", it) }
 
     /** Se ha salido de un canal antes de que diera imagen: el servidor no debe mandar luego el
      *  rótulo de «no se pudo abrir» por un canal que ya no se está mirando. */

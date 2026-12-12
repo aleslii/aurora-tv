@@ -138,6 +138,8 @@ class PlayerActivity : ComponentActivity() {
      *  así sabe cuándo un canal no arranca y manda el rótulo de «canal caído / activa la VPN». */
     private var inicioAvisado = false
     private var vistoDesde = 0L
+    private var vueltasDeInforme = 0
+    @Volatile private var vistoPorElServidor = "sin preguntar todavía (espera 10 s)"
 
     private fun avisaDelInicio() {
         if (inicioAvisado) return
@@ -494,6 +496,8 @@ class PlayerActivity : ComponentActivity() {
                     val fuenteDeAhora = currentSource ?: continue
                     val por = if (live) SystemClock.elapsedRealtime() - vistoDesde else pl.currentPosition
                     api.reportProgress(canalDeAhora, fuenteDeAhora, por, !pl.isPlaying)
+                    // De vez en cuando se le pregunta al servidor cómo ve él a este aparato
+                    if (vueltasDeInforme++ % 6 == 0) vistoPorElServidor = api.loQueVeElServidor()
                 }
             }
         }
@@ -1499,6 +1503,10 @@ class PlayerActivity : ComponentActivity() {
             appendLine("  Reconexiones: $reconexiones")
             appendLine("  Recibido:     ${Motor.bytesRecibidos.get() / 1024} KB por la red")
             appendLine("  Último fallo: ${Motor.ultimoFalloDeCarga.ifBlank { "ninguno" }}")
+            appendLine()
+            appendLine("SERVIDOR · lo que sabe de esta reproducción")
+            appendLine("  Último aviso: ${JellyfinApi.ultimoInforme}")
+            appendLine("  El servidor ve: $vistoPorElServidor")
             appendLine()
             appendLine("VÍDEO · medido ahora en este aparato")
             appendLine("  Códec:        ${Motor.nombreCodec(v)}")
