@@ -533,8 +533,14 @@ class JellyfinApi(private val prefs: Prefs) {
                         "De momento entra con tu usuario y contraseña."
                 )
             }
-            if (m.contains("401") || m.contains("403")) {
-                throw IllegalStateException("Ese código no vale o ya ha caducado. Pídele uno nuevo a tu proveedor.")
+            if (m.contains("429")) {
+                throw IllegalStateException("Demasiados códigos que no valen. Espera diez minutos y vuelve a probar.")
+            }
+            if (m.contains("403")) {
+                throw IllegalStateException("Tu cuenta está desactivada o ha caducado. Habla con tu proveedor.")
+            }
+            if (m.contains("401")) {
+                throw IllegalStateException("Ese código no vale. Revisa las nueve cifras.")
             }
             throw e
         }

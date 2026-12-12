@@ -499,7 +499,7 @@ private fun ItemList(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit
  * si se teclea con guiones, sin ellos o en minúsculas; AURA lo coloca.
  */
 fun agrupaCodigo(escrito: String): String =
-    escrito.uppercase().filter { it.isLetterOrDigit() }.take(9).chunked(3).joinToString("-")
+    escrito.filter { it.isDigit() }.take(9).chunked(3).joinToString(" ")
 
 @Composable
 fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
@@ -596,12 +596,13 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
                 OutlinedTextField(
                     codigo, { escrito -> codigo = agrupaCodigo(escrito) },
                     label = { Text("Código") },
-                    placeholder = { Text("34E-234-43Z") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                    placeholder = { Text("123 456 789") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Nueve caracteres, como 34E-234-43Z. Los guiones los pone AURA sola.\n" +
+                    "Nueve cifras, como 123 456 789. No hace falta usuario ni contraseña.\n" +
                         "Es el mismo código para todos tus aparatos y te lo da tu proveedor.",
                     color = JfMuted, fontSize = 13.sp, lineHeight = 18.sp
                 )
