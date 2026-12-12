@@ -101,6 +101,11 @@ fun PosterCard(
             } else {
                 Text(title, color = JfMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center).padding(8.dp), maxLines = 4)
             }
+            // Los rótulos de encima de la carátula (NUEVO, VISTO, la cuenta, la nota) van a un
+            // tamaño fijo respecto a la carátula: no crecen con la «letra grande» del sistema,
+            // que los hacía desproporcionados en el móvil.
+            val densidadFija = androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, 1f)
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides densidadFija) {
             // Esquina de arriba a la derecha: carpeta con su cuenta, o el rótulo que toque
             Row(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (contador != null && contador > 0) Text(
@@ -135,6 +140,7 @@ fun PosterCard(
                 Text("★", color = Oro, fontSize = 10.sp)
                 Spacer(Modifier.width(3.dp))
                 Text("%.1f".format(nota), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
             }
             if (progress > 0f) {
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x73000000))) {
