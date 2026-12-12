@@ -412,6 +412,16 @@ class PlayerActivity : ComponentActivity() {
                     p.playWhenReady = true
                     return
                 }
+                // 0b) Fallo del SONIDO (la tele dice que acepta Dolby/DTS tal cual y luego no lo abre):
+                //     se apunta para este aparato y se vuelve a abrir descodificando AURA el sonido.
+                if (Motor.esDeSonido(error) && !Motor.audioSeguro(this@PlayerActivity)) {
+                    Motor.ponAudioSeguro(this@PlayerActivity, true)
+                    val por = if (live) 0L else p.currentPosition.coerceAtLeast(0L)
+                    android.widget.Toast.makeText(this@PlayerActivity, "Ajustando el sonido a este aparato…", android.widget.Toast.LENGTH_SHORT).show()
+                    startActivity(Intent(intent).putExtra(EXTRA_START, por))
+                    finish()
+                    return
+                }
                 // 1) ¿Se arregla pidiendo el canal de otra forma? (HLS -> TS)
                 if (cambiaDeFormato(error, "fallo de reproducción")) return
                 // 2) En directo no se rinde: se reconecta solo, hasta 6 veces
@@ -1368,7 +1378,7 @@ class PlayerActivity : ComponentActivity() {
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Sin conexión con el servidor o el canal."
         PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "El formato del fichero no está admitido."
         else -> "No se puede reproducir: ${error.errorCodeName}"
-    }
+    } + "\n\n" + Motor.detalleDelFallo(error)
 
     // ===================================================================== pistas
     /** Menú de audios y subtítulos del propio flujo (en TS salen todos los del canal). */

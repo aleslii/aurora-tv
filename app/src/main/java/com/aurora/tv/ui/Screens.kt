@@ -1747,6 +1747,21 @@ fun SettingsTab(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: ()
             }
         }
         Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val contexto = LocalContext.current
+            var seguro by remember { mutableStateOf(com.aurora.tv.Motor.audioSeguro(contexto)) }
+            Text("Sonido seguro", color = JfText, fontWeight = FontWeight.Bold)
+            Text(
+                "Actívalo si en este aparato una película o un canal da error de sonido o se queda mudo. AURA descodifica " +
+                    "ella el sonido (Dolby, DTS…) en vez de pasárselo tal cual a la tele o a la barra de sonido. " +
+                    "Si AURA detecta el fallo, lo activa sola. Se aplica al empezar la siguiente reproducción.",
+                color = JfMuted, fontSize = 13.sp
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Descodificar el sonido en AURA", color = JfText, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Switch(checked = seguro, onCheckedChange = { seguro = it; com.aurora.tv.Motor.ponAudioSeguro(contexto, it) })
+            }
+        }
+        Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Biblioteca de canales", color = JfText, fontWeight = FontWeight.Bold)
             Text("Sus carpetas se enseñan como categorías de canales.", color = JfMuted, fontSize = 13.sp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

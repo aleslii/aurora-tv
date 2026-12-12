@@ -269,10 +269,63 @@ object Motor {
         })
     }
 
-    fun renderizadores(ctx: Context): DefaultRenderersFactory = DefaultRenderersFactory(ctx)
-        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-        .setEnableDecoderFallback(true)
-        .setMediaCodecSelector(seleccionDeCodecs)
+    fun renderizadores(ctx: Context): DefaultRenderersFactory =
+        if (audioSeguro(ctx)) SinPasoDirecto(ctx)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setEnableDecoderFallback(true)
+            .setMediaCodecSelector(seleccionDeCodecs)
+        else DefaultRenderersFactory(ctx)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true)
+            .setMediaCodecSelector(seleccionDeCodecs)
+
+    /*
+     * «Sonido seguro». Una tele o un Google TV pueden decir por HDMI que aceptan el sonido tal cual
+     * (Dolby, DTS…) y luego fallar al abrirlo: sale un error de sonido y la película no arranca.
+     * Cuando pasa, AURA lo apunta para ESTE aparato y desde entonces descodifica ella el sonido
+     * (con FFmpeg) y lo manda ya descodificado, que eso lo acepta cualquier aparato.
+     */
+    fun audioSeguro(ctx: Context) =
+        ctx.getSharedPreferences("aura_audio", Context.MODE_PRIVATE).getBoolean("seguro", false)
+
+    fun ponAudioSeguro(ctx: Context, si: Boolean) =
+        ctx.getSharedPreferences("aura_audio", Context.MODE_PRIVATE).edit().putBoolean("seguro", si).apply()
+
+    /** ¿El fallo es del sonido (abrir la salida, escribir en ella o descodificarlo)? */
+    fun esDeSonido(error: androidx.media3.common.PlaybackException): Boolean {
+        when (error.errorCode) {
+            androidx.media3.common.PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+            androidx.media3.common.PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
+            androidx.media3.common.PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_INIT_FAILED,
+            androidx.media3.common.PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_WRITE_FAILED -> return true
+        }
+        val e = error as? androidx.media3.exoplayer.ExoPlaybackException ?: return false
+        return e.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER &&
+            e.rendererFormat?.sampleMimeType?.startsWith("audio/") == true
+    }
+
+    /** Qué falló exactamente, para enseñarlo: «ERROR_… · audio/eac3 · 6 canales». */
+    fun detalleDelFallo(error: androidx.media3.common.PlaybackException): String {
+        val f = (error as? androidx.media3.exoplayer.ExoPlaybackException)
+            ?.takeIf { it.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER }?.rendererFormat
+        return listOfNotNull(
+            error.errorCodeName,
+            f?.sampleMimeType,
+            f?.channelCount?.takeIf { it > 0 }?.let { "$it canales" }
+        ).joinToString(" · ")
+    }
+
+    /** Igual que la normal, pero la salida de sonido solo admite sonido ya descodificado (PCM). */
+    private class SinPasoDirecto(ctx: Context) : DefaultRenderersFactory(ctx) {
+        override fun buildAudioSink(
+            context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean
+        ): androidx.media3.exoplayer.audio.AudioSink =
+            androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .build()
+    }
 
     /** Un canal se pide con un objetivo de retardo bajo y se puede acelerar un 2 % para no cortar. */
     fun item(url: String, live: Boolean): MediaItem {
