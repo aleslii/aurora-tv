@@ -32,6 +32,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -765,14 +770,31 @@ fun HomeTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
 private fun HeroBanner(api: JellyfinApi, items: List<Item>, onOpen: (Item) -> Unit) {
     var index by remember { mutableIntStateOf(0) }
     var focused by remember { mutableStateOf(false) }
-    LaunchedEffect(items, focused) {
+    // Se puede pasar a mano: deslizando con el dedo o, con el mando, izquierda y derecha
+    // sobre «Ver ficha». Cada vez que se pasa a mano, la cuenta para el cambio solo vuelve a empezar.
+    var aMano by remember { mutableIntStateOf(0) }
+    fun pasa(sentido: Int) {
+        if (items.size > 1) { index = (index + sentido + items.size) % items.size; aMano++ }
+    }
+    LaunchedEffect(items, focused, aMano) {
         while (!focused && items.size > 1) {
             delay(8000)
             index = (index + 1) % items.size
         }
     }
     val compact = LocalCompact.current
-    Box(Modifier.fillMaxWidth().height(if (compact) 230.dp else 340.dp)) {
+    Box(
+        Modifier.fillMaxWidth().height(if (compact) 230.dp else 340.dp)
+            .pointerInput(items.size) {
+                var arrastrado = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { arrastrado = 0f },
+                    onDragEnd = {
+                        if (arrastrado < -60f) pasa(1) else if (arrastrado > 60f) pasa(-1)
+                    }
+                ) { _, dx -> arrastrado += dx }
+            }
+    ) {
         Crossfade(targetState = items[index.coerceIn(0, items.lastIndex)], label = "hero") { i ->
             Box(Modifier.fillMaxSize()) {
                 AsyncImage(api.imageUrl(i.id, i.backdropTag, "Backdrop", 1080), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -786,7 +808,15 @@ private fun HeroBanner(api: JellyfinApi, items: List<Item>, onOpen: (Item) -> Un
                     if (!compact && i.overview.isNotBlank()) Text(i.overview, color = JfText, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                     Spacer(Modifier.height(10.dp))
                     TvButton("Ver ficha", icon = Icons.Rounded.PlayArrow, onClick = { onOpen(i) },
-                        modifier = Modifier.onFocusChanged { focused = it.isFocused })
+                        modifier = Modifier.onFocusChanged { focused = it.isFocused }
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) false
+                                else when (ev.key) {
+                                    androidx.compose.ui.input.key.Key.DirectionRight -> { pasa(1); true }
+                                    androidx.compose.ui.input.key.Key.DirectionLeft -> { pasa(-1); true }
+                                    else -> false
+                                }
+                            })
                 }
                 if (items.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items.indices.forEach { n ->
@@ -1192,6 +1222,7 @@ private fun DialogoListas(api: JellyfinApi, item: Item, onCerrar: () -> Unit) {
 }
 
 // ===================================================================== ficha (película / episodio / vídeo)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
@@ -1304,7 +1335,9 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
             item.genres.take(3).joinToString(", ").ifBlank { null }
         ))
         Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Los botones saltan de línea si no caben: en un móvil estrecho «Añadir a una lista»
+        // se quedaba en una «A» y el de «Tráiler» caía fuera de la pantalla
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TvButton(
                 when {
                     libro -> "Leer"
