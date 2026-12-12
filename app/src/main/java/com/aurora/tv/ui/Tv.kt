@@ -293,7 +293,7 @@ fun PantallaDeTv(
     }
 
     // Canal parado (a mano, por fallo o al salir): se le dice al servidor que ya no se está viendo
-    LaunchedEffect(enMarcha) { if (!enMarcha) informe.cierra() }
+    LaunchedEffect(enMarcha) { if (!enMarcha) informe.cierra(alSalir = true) }
 
     // Mientras hay un canal en marcha la pantalla NO se apaga ni entra en reposo
     val vistaRaiz = androidx.compose.ui.platform.LocalView.current
@@ -358,7 +358,7 @@ fun PantallaDeTv(
             }
         }
         reproductor.addListener(oido)
-        onDispose { informe.cierra(); reproductor.removeListener(oido); reproductor.release() }
+        onDispose { informe.cierra(alSalir = true); reproductor.removeListener(oido); reproductor.release() }
     }
 
     // «Atrás» dentro de TV: primero cierra el panel o el desplegable y después PARA el canal,
@@ -1377,7 +1377,8 @@ private class InformeTv(private val api: com.aurora.tv.JellyfinApi, private val 
         }
     }
 
-    fun cierra() {
+    /** [alSalir]: se deja el canal sin poner otro (parar, salir de la pestaña). */
+    fun cierra(alSalir: Boolean = false) {
         latido?.cancel(); latido = null
         val i = id
         val m = ms
@@ -1385,6 +1386,9 @@ private class InformeTv(private val api: com.aurora.tv.JellyfinApi, private val 
             val visto = maxOf(android.os.SystemClock.elapsedRealtime() - desde, 3_000L)
             // En un hilo aparte: tiene que salir aunque la pantalla se esté cerrando
             Thread { kotlinx.coroutines.runBlocking { api.reportStop(i, m, visto) } }.start()
+        } else if (alSalir && i != null) {
+            // Se sale antes de que el canal diera imagen: no es que «no arranque»
+            Thread { kotlinx.coroutines.runBlocking { api.dejoElCanal() } }.start()
         }
         avisado = false; id = null; ms = null
     }

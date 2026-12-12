@@ -347,6 +347,10 @@ class JellyfinApi(private val prefs: Prefs) {
         call("POST", "/Sessions/Playing/Progress", JSONObject().put("ItemId", itemId).put("MediaSourceId", ms.id).put("PlayMethod", "DirectPlay").put("PositionTicks", positionMs * 10_000).put("IsPaused", paused).toString())
     }
 
+    /** Se ha salido de un canal antes de que diera imagen: el servidor no debe mandar luego el
+     *  rótulo de «no se pudo abrir» por un canal que ya no se está mirando. */
+    suspend fun dejoElCanal() = runCatching { call("POST", "/AuroraTv/Left", "{}") }
+
     suspend fun reportStop(itemId: String, ms: MediaSource, positionMs: Long) = runCatching {
         val b = JSONObject().put("ItemId", itemId).put("MediaSourceId", ms.id).put("PositionTicks", positionMs * 10_000)
         if (ms.liveStreamId != null) b.put("LiveStreamId", ms.liveStreamId)

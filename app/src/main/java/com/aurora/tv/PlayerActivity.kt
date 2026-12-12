@@ -1648,6 +1648,10 @@ class PlayerActivity : ComponentActivity() {
             // informe final en segundo plano (no bloquea al cerrar)
             Thread { kotlinx.coroutines.runBlocking { api.reportStop(id, ms, pos) } }.start()
         }
+        else if (live && !inicioAvisado) {
+            // Se sale antes de que el canal diera imagen: no es que «no arranque»
+            Thread { kotlinx.coroutines.runBlocking { api.dejoElCanal() } }.start()
+        }
         p?.release()
         player = null
         super.onDestroy()
