@@ -134,6 +134,20 @@ class PlayerActivity : ComponentActivity() {
     private var hayImagen = false
     private var primerFrameEn = 0L
 
+    /** Al servidor se le dice «ha empezado» cuando el canal da imagen DE VERDAD, no al pedirlo:
+     *  así sabe cuándo un canal no arranca y manda el rótulo de «canal caído / activa la VPN». */
+    private var inicioAvisado = false
+    private var vistoDesde = 0L
+
+    private fun avisaDelInicio() {
+        if (inicioAvisado) return
+        val id = itemId ?: return
+        val ms = currentSource ?: return
+        inicioAvisado = true
+        vistoDesde = SystemClock.elapsedRealtime()
+        lifecycleScope.launch { api.reportStart(id, ms) }
+    }
+
     // ---- lo que se MIDE del sonido (nada de esto sale de la ficha del panel)
     /** Contadores del descodificador de audio: dicen si de verdad está entrando sonido. */
     private var contadoresAudio: androidx.media3.exoplayer.DecoderCounters? = null
@@ -363,10 +377,18 @@ class PlayerActivity : ComponentActivity() {
 
             override fun onPlaybackStateChanged(estado: Int) {
                 if (estado == Player.STATE_ENDED && !live) alTerminar()
+                // Canal sin imagen (una radio): a los 4 s sonando también cuenta como empezado
+                if (estado == Player.STATE_READY && live && !inicioAvisado) {
+                    lifecycleScope.launch {
+                        delay(4_000)
+                        if (player?.isPlaying == true) avisaDelInicio()
+                    }
+                }
             }
 
             override fun onRenderedFirstFrame() {
                 hayImagen = true
+                avisaDelInicio()
                 if (primerFrameEn == 0L) primerFrameEn = SystemClock.elapsedRealtime()
                 ui { copy(aviso = "") }
                 actualizaEstado()
@@ -459,14 +481,19 @@ class PlayerActivity : ComponentActivity() {
         val ms = currentSource
         val id = itemId
         if (id != null && ms != null) {
-            lifecycleScope.launch { api.reportStart(id, ms) }
+            if (!live) avisaDelInicio()
             buscaElSiguienteEpisodio()
             if (!live) arrancaElCine(id)
             progressJob = lifecycleScope.launch {
                 while (true) {
                     delay(10_000)
                     val pl = player ?: break
-                    api.reportProgress(id, ms, pl.currentPosition, !pl.isPlaying)
+                    if (!inicioAvisado) continue
+                    // Al zapear cambian el canal y su fuente: se informa siempre del que está puesto
+                    val canalDeAhora = itemId ?: continue
+                    val fuenteDeAhora = currentSource ?: continue
+                    val por = if (live) SystemClock.elapsedRealtime() - vistoDesde else pl.currentPosition
+                    api.reportProgress(canalDeAhora, fuenteDeAhora, por, !pl.isPlaying)
                 }
             }
         }
@@ -641,6 +668,14 @@ class PlayerActivity : ComponentActivity() {
                 ui { copy(aviso = "No se ha podido abrir ${nombreDeCanal(c.name)}") }
                 return@launch
             }
+            // El canal que se deja: al servidor se le dice que ya no se está viendo
+            val antes = itemId
+            val fuenteDeAntes = currentSource
+            if (inicioAvisado && antes != null && fuenteDeAntes != null) {
+                val visto = maxOf(SystemClock.elapsedRealtime() - vistoDesde, 3_000L)
+                launch { api.reportStop(antes, fuenteDeAntes, visto) }
+            }
+            inicioAvisado = false
             currentSource = ms
             val remoto = ms.path?.takeIf {
                 (ms.protocol ?: "").equals("Http", true) && (it.startsWith("http://") || it.startsWith("https://"))
@@ -1607,8 +1642,9 @@ class PlayerActivity : ComponentActivity() {
         val p = player
         val ms = currentSource
         val id = itemId
-        if (p != null && id != null && ms != null) {
-            val pos = p.currentPosition
+        if (p != null && id != null && ms != null && inicioAvisado) {
+            // En directo cuenta lo que se ha visto de verdad (la «posición» de un directo no dice nada)
+            val pos = if (live) maxOf(SystemClock.elapsedRealtime() - vistoDesde, 3_000L) else p.currentPosition
             // informe final en segundo plano (no bloquea al cerrar)
             Thread { kotlinx.coroutines.runBlocking { api.reportStop(id, ms, pos) } }.start()
         }

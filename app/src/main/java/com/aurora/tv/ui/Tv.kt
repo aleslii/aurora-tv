@@ -167,6 +167,7 @@ fun PantallaDeTv(
     var pistas by remember { mutableStateOf(0) }
     var problema by remember { mutableStateOf("") }
 
+    val informe = remember { InformeTv(api, tareas) }
     val reconexiones = remember { intArrayOf(0) }
     val hayImagen = remember { booleanArrayOf(false) }
     val arranqueEn = remember { longArrayOf(0L) }
@@ -269,9 +270,11 @@ fun PantallaDeTv(
         // en su pantalla de siempre
         if (canal.isBrowsable) { onCanal(canal); return }
         problema = ""
+        informe.cierra()
         tareas.launch {
             runCatching {
                 val ms = api.playbackInfo(canal.id)
+                informe.nuevo(canal.id, ms)
                 val suyo = ms.path?.takeIf {
                     (ms.protocol ?: "").equals("Http", true) && it.startsWith("http")
                 }
@@ -288,6 +291,9 @@ fun PantallaDeTv(
             }.onFailure { problema = it.message ?: "No se ha podido abrir el canal" }
         }
     }
+
+    // Canal parado (a mano, por fallo o al salir): se le dice al servidor que ya no se está viendo
+    LaunchedEffect(enMarcha) { if (!enMarcha) informe.cierra() }
 
     // Mientras hay un canal en marcha la pantalla NO se apaga ni entra en reposo
     val vistaRaiz = androidx.compose.ui.platform.LocalView.current
@@ -330,7 +336,7 @@ fun PantallaDeTv(
                     }
                 }
             }
-            override fun onRenderedFirstFrame() { hayImagen[0] = true }
+            override fun onRenderedFirstFrame() { hayImagen[0] = true; informe.imagen() }
             override fun onPlaybackStateChanged(estado: Int) {
                 // El panel ha cerrado la emisión: para el reproductor es «fin del vídeo»
                 if (estado == Player.STATE_ENDED && enMarcha) reconecta()
@@ -352,7 +358,7 @@ fun PantallaDeTv(
             }
         }
         reproductor.addListener(oido)
-        onDispose { reproductor.removeListener(oido); reproductor.release() }
+        onDispose { informe.cierra(); reproductor.removeListener(oido); reproductor.release() }
     }
 
     // «Atrás» dentro de TV: primero cierra el panel o el desplegable y después PARA el canal,
@@ -1334,5 +1340,52 @@ private fun PantallaCompleta(
                 )
             }
         }
+    }
+}
+
+
+/**
+ * Lo que la pestaña TV le cuenta al servidor del canal que se está viendo: «ha empezado» cuando da
+ * imagen de verdad (no al pedirlo), «sigue» cada 10 s y «se acabó» al cambiar o parar. Con eso el
+ * servidor sabe quién ve qué y, si un canal no llega a arrancar, manda el rótulo de «canal caído».
+ * Son avisos al servidor de Jellyfin: no abren ninguna conexión con el panel.
+ */
+private class InformeTv(private val api: com.aurora.tv.JellyfinApi, private val ambito: kotlinx.coroutines.CoroutineScope) {
+    private var id: String? = null
+    private var ms: com.aurora.tv.MediaSource? = null
+    private var desde = 0L
+    private var avisado = false
+    private var latido: kotlinx.coroutines.Job? = null
+
+    fun nuevo(canal: String, fuente: com.aurora.tv.MediaSource) {
+        cierra()
+        id = canal; ms = fuente
+    }
+
+    fun imagen() {
+        if (avisado) return
+        val i = id ?: return
+        val m = ms ?: return
+        avisado = true
+        desde = android.os.SystemClock.elapsedRealtime()
+        latido = ambito.launch {
+            api.reportStart(i, m)
+            while (true) {
+                kotlinx.coroutines.delay(10_000)
+                api.reportProgress(i, m, android.os.SystemClock.elapsedRealtime() - desde, false)
+            }
+        }
+    }
+
+    fun cierra() {
+        latido?.cancel(); latido = null
+        val i = id
+        val m = ms
+        if (avisado && i != null && m != null) {
+            val visto = maxOf(android.os.SystemClock.elapsedRealtime() - desde, 3_000L)
+            // En un hilo aparte: tiene que salir aunque la pantalla se esté cerrando
+            Thread { kotlinx.coroutines.runBlocking { api.reportStop(i, m, visto) } }.start()
+        }
+        avisado = false; id = null; ms = null
     }
 }
