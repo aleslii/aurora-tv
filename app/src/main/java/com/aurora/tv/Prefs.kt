@@ -46,6 +46,11 @@ class Prefs(context: Context) {
     var subsIdioma: String
         get() = p.getString("subsIdioma", "spa") ?: "spa"
         set(v) = p.edit().putString("subsIdioma", v).apply()
+    /** Refuerzo de volumen del sonido 5.1: 0 apagado, 1 suave, 2 medio, 3 fuerte. */
+    var refuerzoDeSonido: Int
+        get() = p.getInt("refuerzoDeSonido", 0)
+        set(v) = p.edit().putInt("refuerzoDeSonido", v).apply()
+
     /** Poner subtítulos sin que haya que pedirlos. */
     var subsSiempre: Boolean
         get() = p.getBoolean("subsSiempre", false)

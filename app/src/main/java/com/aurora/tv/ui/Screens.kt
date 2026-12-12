@@ -1224,6 +1224,9 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
         }
     }
     LaunchedEffect(item.id) { if (!canal) ficha = api.ficha(item.id) }
+    // Tráiler guardado en el propio servidor: si lo hay, se prefiere al de YouTube
+    var trailerLocal by remember(item.id) { mutableStateOf<Item?>(null) }
+    LaunchedEffect(item.id) { if (!canal && !libro) trailerLocal = api.trailersLocales(item.id).firstOrNull() }
     // Sinopsis del libro: si el servidor no la tiene (pasa casi siempre, porque Jellyfin no la
     // rellena al escanear), se saca de la ficha que el propio EPUB lleva dentro.
     // null = todavía buscando; "" = el libro tampoco la trae
@@ -1323,10 +1326,14 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
                 onClick = { scope.launch { playItem(ctx, api, item, true, onProblem) } })
             if (!canal) TvButton("Añadir a una lista", icon = Icons.Rounded.PlaylistAdd, primary = false,
                 onClick = { listasAbierto = true })
-            ficha.trailers.firstOrNull()?.let { (_, url) ->
+            // Tráiler: el del servidor se ve en el reproductor de AURA; el de YouTube, en una
+            // pantalla propia a pantalla completa de la que «Atrás» vuelve a esta ficha
+            val remoto = ficha.trailers.firstOrNull()?.second
+            val local = trailerLocal
+            if (local != null || remoto != null) {
                 TvButton("Tráiler", icon = Icons.Rounded.Movie, primary = false, onClick = {
-                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        .onFailure { Toast.makeText(ctx, "No hay ninguna app para abrir el tráiler.", Toast.LENGTH_SHORT).show() }
+                    if (local != null) scope.launch { playItem(ctx, api, local, true, onProblem) }
+                    else if (remoto != null) com.aurora.tv.TrailerActivity.abre(ctx, remoto)
                 })
             }
         }
@@ -1597,6 +1604,7 @@ fun SettingsTab(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: ()
     var audio by remember { mutableStateOf(prefs.audioIdioma) }
     var subs by remember { mutableStateOf(prefs.subsIdioma) }
     var subsSiempre by remember { mutableStateOf(prefs.subsSiempre) }
+    var refuerzo by remember { mutableStateOf(prefs.refuerzoDeSonido) }
     var views by remember { mutableStateOf<List<Item>>(emptyList()) }
     var codigo by remember { mutableStateOf(prefs.entradaPorCodigo) }
     /** El código de ESTE usuario, el mismo en todos sus aparatos. Lo da el plugin. */
@@ -1688,6 +1696,20 @@ fun SettingsTab(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: ()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Poner subtítulos siempre que los haya", color = JfText, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 Switch(checked = subsSiempre, onCheckedChange = { subsSiempre = it; prefs.subsSiempre = it })
+            }
+        }
+        Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Refuerzo del sonido 5.1", color = JfText, fontWeight = FontWeight.Bold)
+            Text(
+                "Las películas con sonido 5.1 suelen oírse más bajas que la tele normal. El refuerzo sube su volumen " +
+                    "con un limitador para que no distorsione. Solo actúa sobre el sonido multicanal; el estéreo no se toca. " +
+                    "Se aplica al empezar la siguiente reproducción.",
+                color = JfMuted, fontSize = 13.sp
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "Apagado", 1 to "Suave (+4 dB)", 2 to "Medio (+7 dB)", 3 to "Fuerte (+10 dB)").forEach { (n, nombre) ->
+                    SelectChip(nombre, refuerzo == n, { refuerzo = n; prefs.refuerzoDeSonido = n })
+                }
             }
         }
         Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -232,6 +232,43 @@ object Motor {
     }
 
     /** Hardware primero y FFmpeg de reserva para lo que el aparato no sepa descodificar. */
+    /**
+     * Refuerzo del sonido 5.1 (Ajustes). El sonido multicanal de las películas va grabado más
+     * bajo que la tele normal (deja margen para las explosiones) y, si el aparato lo mezcla a
+     * estéreo, aún baja más. Aquí se le sube el volumen con el «LoudnessEnhancer» de Android,
+     * que lleva su propio limitador para no distorsionar. Solo actúa con más de 2 canales.
+     */
+    fun enganchaRefuerzo(ctx: Context, p: androidx.media3.exoplayer.ExoPlayer) {
+        val nivel = Prefs(ctx).refuerzoDeSonido
+        if (nivel <= 0) return
+        val milibelios = when (nivel) { 1 -> 400; 2 -> 700; else -> 1000 }
+        var efecto: android.media.audiofx.LoudnessEnhancer? = null
+        fun aplica() {
+            runCatching {
+                val canales = p.audioFormat?.channelCount ?: 0
+                if (canales <= 2) { efecto?.enabled = false; return@runCatching }
+                val sesion = p.audioSessionId
+                if (sesion == androidx.media3.common.C.AUDIO_SESSION_ID_UNSET) return@runCatching
+                val e = efecto ?: android.media.audiofx.LoudnessEnhancer(sesion).also { efecto = it }
+                e.setTargetGain(milibelios)
+                e.enabled = true
+            }
+        }
+        p.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onAudioInputFormatChanged(
+                t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, format: androidx.media3.common.Format,
+                r: androidx.media3.exoplayer.DecoderReuseEvaluation?
+            ) = aplica()
+            override fun onAudioSessionIdChanged(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, id: Int) {
+                runCatching { efecto?.release() }; efecto = null
+                aplica()
+            }
+            override fun onPlayerReleased(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime) {
+                runCatching { efecto?.release() }; efecto = null
+            }
+        })
+    }
+
     fun renderizadores(ctx: Context): DefaultRenderersFactory = DefaultRenderersFactory(ctx)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(true)

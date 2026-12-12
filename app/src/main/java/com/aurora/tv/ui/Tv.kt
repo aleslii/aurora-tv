@@ -158,7 +158,7 @@ fun PantallaDeTv(
         ExoPlayer.Builder(ctx, Motor.renderizadores(ctx))
             .setLoadControl(Motor.loadControl(true, ctx))
             .setMediaSourceFactory(Motor.fabricaDeFuentes(true))
-            .build()
+            .build().also { Motor.enganchaRefuerzo(ctx, it) }
     }
     var direcciones by remember { mutableStateOf<List<String>>(emptyList()) }
     var intento by remember { mutableIntStateOf(0) }

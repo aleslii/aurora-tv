@@ -209,6 +209,7 @@ class PlayerActivity : ComponentActivity() {
             .setBandwidthMeter(medidor)
             .build()
         player = p
+        Motor.enganchaRefuerzo(this, p)
 
         view = PlayerView(this).apply {
             this.player = p

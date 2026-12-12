@@ -476,6 +476,11 @@ class JellyfinApi(private val prefs: Prefs) {
         val trailers: List<Pair<String, String>> = emptyList()
     )
 
+    /** Los tráileres que el servidor tiene guardados junto a la película (se ven dentro de AURA). */
+    suspend fun trailersLocales(id: String): List<Item> = runCatching {
+        parseItems(call("GET", "/Users/$userId/Items/$id/LocalTrailers?Fields=$fields"))
+    }.getOrDefault(emptyList())
+
     suspend fun ficha(id: String): Ficha = runCatching {
         val j = JSONObject(call("GET", "/Users/$userId/Items/$id?Fields=Overview,Genres,People,Studios,RemoteTrailers,Taglines,ProviderIds"))
         val tag = j.optJSONArray("Taglines")?.optString(0, "") ?: ""
