@@ -60,8 +60,21 @@ class Rotulo(
     val secundario: String? = null,
     val alSecundario: () -> Unit = {},
     /** La letra pequeña para soporte: el código exacto del fallo. */
-    val codigo: String = ""
+    val codigo: String = "",
+    /**
+     * Cómo se pinta, según lo que haya pasado:
+     *  · 'A' la cadena: un eslabón falla y (casi siempre) tiene arreglo: el sonido, el panel;
+     *  · 'B' la ficha comparada: imposible en este aparato; se ve línea a línea qué no casa;
+     *  · 'C' la cinta inferior: algo pasajero (la red, el servidor), sin tapar la pantalla.
+     */
+    val estilo: Char = 'A',
+    /** Para el estilo B: qué, lo que pide el vídeo, lo que da el aparato y si casa. */
+    val tabla: List<LineaDeRotulo> = emptyList(),
+    /** La etiqueta de arriba en el estilo B («IMPOSIBLE REPRODUCIR»). */
+    val etiqueta: String = ""
 )
+
+class LineaDeRotulo(val que: String, val video: String, val aparato: String, val ok: Boolean)
 
 private val Ambar = Color(0xFFFFB020)
 private val Rojo = Color(0xFFFF4655)
@@ -74,6 +87,8 @@ fun RotuloDeAura(r: Rotulo, elegido: Int = 0, pideFoco: Boolean = false) {
     // Fuera del reproductor (en la ficha) el botón principal coge el foco de verdad
     val foco = remember { androidx.compose.ui.focus.FocusRequester() }
     if (pideFoco) LaunchedEffect(r) { runCatching { foco.requestFocus() } }
+    if (r.estilo == 'B') { RotuloComparado(r, tono, elegido, foco); return }
+    if (r.estilo == 'C') { RotuloEnCinta(r, tono, elegido, foco); return }
 
     Box(
         Modifier.fillMaxSize()
@@ -254,5 +269,152 @@ private fun BotonDeRotulo(texto: String, principal: Boolean, elegido: Boolean, o
         contentAlignment = Alignment.Center
     ) {
         Text(texto, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1)
+    }
+}
+
+
+/** El título con su trozo resaltado. */
+@Composable
+private fun TituloDeRotulo(r: Rotulo, grande: Int, linea: Int) {
+    val i = if (r.resalta.isBlank()) -1 else r.titulo.indexOf(r.resalta)
+    Text(
+        buildAnnotatedString {
+            if (i < 0) append(r.titulo) else {
+                append(r.titulo.substring(0, i))
+                withStyle(SpanStyle(color = if (r.rojo) Rojo else JfBlue)) { append(r.resalta) }
+                append(r.titulo.substring(i + r.resalta.length))
+            }
+        },
+        color = Color.White, fontWeight = FontWeight.Black, fontSize = grande.sp, lineHeight = linea.sp
+    )
+}
+
+/** ESTILO B · la ficha comparada: titular a un lado y, al otro, la tabla «el vídeo / tu aparato». */
+@Composable
+private fun RotuloComparado(r: Rotulo, tono: Color, elegido: Int, foco: androidx.compose.ui.focus.FocusRequester) {
+    Box(
+        Modifier.fillMaxSize()
+            .background(Brush.radialGradient(listOf(Color(0xF0101320), Color(0xFA05060A)), radius = 1500f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+        contentAlignment = Alignment.Center
+    ) {
+        BoxWithConstraints(Modifier.padding(horizontal = 22.dp, vertical = 16.dp)) {
+            val ancho = maxWidth >= 700.dp
+            val titular: @Composable () -> Unit = {
+                if (r.etiqueta.isNotBlank()) {
+                    Text(
+                        r.etiqueta.uppercase(), color = if (r.rojo) Color(0xFFFF9AA3) else Color(0xFFFFCF73),
+                        fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.4.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(tono.copy(alpha = 0.14f))
+                            .border(1.5.dp, tono, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                    Spacer(Modifier.height(14.dp))
+                }
+                TituloDeRotulo(r, if (ancho) 34 else 23, if (ancho) 39 else 28)
+                Spacer(Modifier.height(10.dp))
+                Text(r.texto, color = Color(0xFFC3CAD8), fontSize = if (ancho) 16.sp else 14.sp, lineHeight = if (ancho) 23.sp else 20.sp)
+                Spacer(Modifier.height(if (ancho) 22.dp else 16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BotonDeRotulo(r.principal, true, elegido == 0, r.alPrincipal, Modifier.focusRequester(foco))
+                    if (r.secundario != null) BotonDeRotulo(r.secundario, false, elegido == 1, r.alSecundario)
+                }
+            }
+            val tabla: @Composable (Modifier) -> Unit = { m ->
+                val forma = RoundedCornerShape(22.dp)
+                Column(
+                    m.shadow(24.dp, forma, ambientColor = tono, spotColor = JfPurple).clip(forma)
+                        .background(Brush.verticalGradient(listOf(Color(0xF2181A25), Color(0xF80B0C12))))
+                        .border(1.5.dp, Color(0x24FFFFFF), forma).padding(14.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        Spacer(Modifier.width(74.dp))
+                        Text("EL VÍDEO", color = Color(0xFF8D96A8), fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.3.sp, modifier = Modifier.weight(1f))
+                        Text("ESTE APARATO", color = Color(0xFF8D96A8), fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.3.sp, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(22.dp))
+                    }
+                    r.tabla.forEach { l ->
+                        val f = RoundedCornerShape(12.dp)
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                                .then(if (l.ok) Modifier else Modifier.shadow(10.dp, f, ambientColor = Rojo, spotColor = Rojo))
+                                .clip(f).background(if (l.ok) Color(0x0DFFFFFF) else Color(0xFF2A1218))
+                                .then(if (l.ok) Modifier else Modifier.border(1.5.dp, Rojo, f))
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(l.que, color = Color(0xFF8D96A8), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(72.dp))
+                            Text(l.video, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Black, lineHeight = 17.sp, modifier = Modifier.weight(1f))
+                            Text(
+                                l.aparato, color = if (l.ok) Color(0xFFC3CAD8) else Color(0xFFFF9AA3), fontSize = 13.5.sp,
+                                fontWeight = if (l.ok) FontWeight.Medium else FontWeight.Black, lineHeight = 17.sp, modifier = Modifier.weight(1f)
+                            )
+                            Icon(if (l.ok) Icons.Rounded.Check else Icons.Rounded.Close, null, tint = if (l.ok) Verde else Rojo, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    if (r.codigo.isNotBlank()) Text(
+                        r.codigo, color = Color(0xFF6F7889), fontSize = 10.sp, lineHeight = 14.sp,
+                        fontFamily = FontFamily.Monospace, modifier = Modifier.padding(start = 8.dp, top = 8.dp, end = 8.dp)
+                    )
+                }
+            }
+            if (ancho) Row(Modifier.widthIn(max = 1000.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1.25f)) { titular() }
+                Spacer(Modifier.width(30.dp))
+                tabla(Modifier.weight(1f))
+            } else Column(Modifier.verticalScroll(rememberScrollState())) {
+                titular()
+                Spacer(Modifier.height(18.dp))
+                tabla(Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+/** ESTILO C · la cinta inferior: el aviso abajo, con su línea de luz, sin tapar la pantalla. */
+@Composable
+private fun RotuloEnCinta(r: Rotulo, tono: Color, elegido: Int, foco: androidx.compose.ui.focus.FocusRequester) {
+    Box(
+        Modifier.fillMaxSize().background(Color(0x66000000))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+    ) {
+        BoxWithConstraints(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEB05060A), Color(0xFF05060A))))
+                .padding(start = 26.dp, end = 26.dp, top = 40.dp, bottom = 24.dp)
+        ) {
+            val ancho = maxWidth >= 640.dp
+            Column {
+                Box(
+                    Modifier.fillMaxWidth().height(4.dp).shadow(12.dp, RoundedCornerShape(2.dp), ambientColor = tono, spotColor = tono)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Brush.horizontalGradient(listOf(tono, Color(0xFFFF7A45), Color.Transparent)))
+                )
+                Spacer(Modifier.height(16.dp))
+                val botones: @Composable () -> Unit = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BotonDeRotulo(r.principal, true, elegido == 0, r.alPrincipal, Modifier.focusRequester(foco))
+                        if (r.secundario != null) BotonDeRotulo(r.secundario, false, elegido == 1, r.alSecundario)
+                    }
+                }
+                val frase: @Composable () -> Unit = {
+                    TituloDeRotulo(r, if (ancho) 24 else 19, if (ancho) 29 else 24)
+                    Spacer(Modifier.height(4.dp))
+                    Text(r.texto, color = Color(0xFFC3CAD8), fontSize = if (ancho) 14.5.sp else 13.5.sp, lineHeight = 20.sp)
+                    if (r.codigo.isNotBlank()) Text(
+                        r.codigo.replace("\n", " · "), color = Color(0xFF6F7889), fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+                if (ancho) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { frase() }
+                    Spacer(Modifier.width(20.dp))
+                    botones()
+                } else {
+                    frase()
+                    Spacer(Modifier.height(12.dp))
+                    botones()
+                }
+            }
+        }
     }
 }

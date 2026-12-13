@@ -17,7 +17,10 @@ import androidx.media3.exoplayer.audio.AudioCapabilities
 @UnstableApi
 object DeviceCaps {
 
-    data class Result(val ok: Boolean, val problemas: List<String>, val resumen: String)
+    /** Una línea de la comparación: qué pide el vídeo, qué da el aparato y si casan. */
+    data class Fila(val que: String, val video: String, val aparato: String, val ok: Boolean)
+
+    data class Result(val ok: Boolean, val problemas: List<String>, val resumen: String, val filas: List<Fila> = emptyList())
 
     /**
      * Audios que AURA decodifica ella misma con FFmpeg aunque el aparato no sepa (es lo que
@@ -102,10 +105,19 @@ object DeviceCaps {
 
     fun check(context: Context, ms: MediaSource): Result {
         val p = ArrayList<String>()
+        val filas = ArrayList<Fila>()
+        var antes = 0
+        /** Apunta una línea: va bien si desde la anterior no se ha añadido ningún problema. */
+        fun fila(que: String, video: String?, mal: String) {
+            if (video.isNullOrBlank()) { antes = p.size; return }
+            filas.add(Fila(que, video, if (p.size > antes) mal else "Compatible", p.size == antes))
+            antes = p.size
+        }
         // Contenedor
         when (ms.container?.lowercase()) {
             "iso", "bluray", "dvd", "vob" -> p.add("El formato ${ms.container!!.uppercase()} (imagen de disco) no se puede reproducir directamente.")
         }
+        fila("Fichero", ms.container?.substringBefore(',')?.uppercase(), "No admitido")
         // Vídeo
         val vm = videoMime(ms.videoCodec)
         if (vm != null) {
@@ -115,6 +127,8 @@ object DeviceCaps {
             val bits = ms.bitDepth ?: 8
             if (bits > 8 && vm == "video/avc") p.add("Vídeo H.264 de $bits bits: casi ningún aparato lo decodifica por hardware.")
         }
+        fila("Vídeo", listOfNotNull(ms.videoCodec?.uppercase(), ms.resolutionLabel.ifBlank { null }).joinToString(" · "),
+            if (vm != null && !hasDecoder(vm)) "Sin descodificador" else "No llega a esa calidad")
         // HDR
         val hdr = ms.videoRangeType?.uppercase() ?: "SDR"
         if (hdr != "SDR" && hdr != "UNKNOWN" && hdr.isNotBlank()) {
@@ -130,6 +144,7 @@ object DeviceCaps {
             }
             if (!ok) p.add("La pantalla o el aparato no admite ${ms.hdrLabel.ifBlank { hdr }}: se vería con los colores mal.")
         }
+        fila("HDR", ms.hdrLabel.ifBlank { null }, "La pantalla no lo admite")
         // Audio: vale si lo decodifica el aparato, si se pasa tal cual al amplificador
         // (passthrough) o si lo puede decodificar FFmpeg dentro de la propia app.
         val am = audioMime(ms.audioCodec)
@@ -139,6 +154,7 @@ object DeviceCaps {
             if (!hasDecoder(am.first) && !pass && !FFMPEG_AUDIO.contains((ms.audioCodec ?: "").lowercase()))
                 p.add("No se puede reproducir el audio ${ms.audioCodec!!.uppercase()}${ms.audioChannels?.let { " $it canales" } ?: ""} (ni decodificarlo ni pasarlo al amplificador).")
         }
+        fila("Audio", ms.audioCodec?.uppercase()?.let { a -> a + (ms.audioChannels?.let { " ${canales(it)}" } ?: "") }, "No lo admite")
         val res = listOfNotNull(
             ms.resolutionLabel.ifBlank { null },
             ms.videoCodec?.uppercase(),
@@ -146,7 +162,7 @@ object DeviceCaps {
             ms.audioCodec?.uppercase()?.let { a -> a + (ms.audioChannels?.let { " ${canales(it)}" } ?: "") },
             ms.bitrate?.let { "%.1f Mbps".format(it / 1_000_000.0) }
         ).joinToString(" • ")
-        return Result(p.isEmpty(), p, res)
+        return Result(p.isEmpty(), p, res, filas)
     }
 
     private fun canales(n: Int) = when (n) {

@@ -1390,12 +1390,9 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
                         titulo = "Imposible reproducir este vídeo en ${aparato.lowercase()}",
                         resalta = "Imposible reproducir",
                         texto = malo.problemas.joinToString(" ") + " AURA lo reproduce tal cual, sin pedir al servidor que lo convierta.",
-                        nodos = listOf(
-                            Triple("El vídeo", listOfNotNull(ms?.resolutionLabel?.ifBlank { null }, ms?.videoCodec?.uppercase()).joinToString(" · ").ifBlank { "Este fichero" },
-                                listOfNotNull(ms?.hdrLabel?.ifBlank { null }, ms?.audioCodec?.uppercase()).joinToString(" · ")),
-                            Triple("AURA", "Lo lee sin problema", "Reproducción directa"),
-                            Triple(aparato, "No es compatible", "con este formato")
-                        ),
+                        nodos = emptyList(),
+                        estilo = 'B', etiqueta = "Imposible reproducir",
+                        tabla = malo.filas.map { LineaDeRotulo(it.que, it.video, it.aparato, it.ok) },
                         principal = "Volver a la ficha", alPrincipal = { noSePuede = false },
                         codigo = malo.resumen
                     ),

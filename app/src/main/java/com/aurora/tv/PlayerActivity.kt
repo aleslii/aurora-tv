@@ -234,8 +234,12 @@ class PlayerActivity : ComponentActivity() {
                 ) else com.aurora.tv.ui.Rotulo(
                     true, "nada", "Imposible reproducir $que en $elAparato", "Imposible reproducir",
                     "El vídeo va en ${listOf(codec, imagen).filter { it.isNotBlank() && it != "—" }.joinToString(" · ").ifBlank { "un formato" }} y $elAparato no tiene descodificador para eso. AURA lo reproduce tal cual, sin pedir al servidor que lo convierta.",
-                    listOf(pelicula, aura, Triple(aparato, "Sin descodificador", "para $codec")),
-                    "Volver", volver, codigo = codigo
+                    emptyList(), "Volver", volver, codigo = codigo,
+                    estilo = 'B', etiqueta = "Imposible reproducir",
+                    tabla = listOfNotNull(
+                        com.aurora.tv.ui.LineaDeRotulo("Vídeo", listOf(codec, imagen).filter { it.isNotBlank() && it != "—" }.joinToString(" · ").ifBlank { "—" }, "Sin descodificador", false),
+                        sonido.takeIf { it.isNotBlank() && it != "—" }?.let { com.aurora.tv.ui.LineaDeRotulo("Audio", it, "Compatible", true) }
+                    )
                 )
             }
             // ---- la red
@@ -243,16 +247,16 @@ class PlayerActivity : ComponentActivity() {
                 error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> com.aurora.tv.ui.Rotulo(
                 false, "red", "No hay conexión con ${if (live) "el canal" else "el servidor"}", "conexión",
                 "Se ha cortado la conexión y no vuelve. Comprueba el wifi o el cable de $elAparato y vuelve a intentarlo.",
-                emptyList(), "Reintentar", { relanza() }, "Volver", volver, codigo
+                emptyList(), "Reintentar", { relanza() }, "Volver", volver, codigo, estilo = 'C'
             )
             error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> com.aurora.tv.ui.Rotulo(
                 true, "nada", "El servidor ha rechazado la reproducción", "rechazado",
                 "Puede que este aparato no esté autorizado o que tu cuenta haya caducado. Habla con tu proveedor.",
-                emptyList(), "Volver", volver, codigo = codigo
+                emptyList(), "Volver", volver, codigo = codigo, estilo = 'C'
             )
             else -> com.aurora.tv.ui.Rotulo(
                 true, "nada", "No se puede reproducir $que", "No se puede reproducir",
-                mensaje(error).substringBefore("\n"), emptyList(), "Volver", volver, codigo = codigo
+                mensaje(error).substringBefore("\n"), emptyList(), "Volver", volver, codigo = codigo, estilo = 'C'
             )
         }
     }
