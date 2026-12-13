@@ -68,6 +68,11 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.foundation.focusable
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -534,10 +539,6 @@ private fun TarjetaDeMandos(
                 if (e.favorito) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 "Favorito", encendido = e.favorito, onClick = a.favorito
             )
-            Pastilla(
-                Icons.Rounded.Info, "Información", e.panel == "datos", a.datos,
-                destacada = true
-            )
             IconoSuelto(Icons.Rounded.PictureInPictureAlt, "Ventanita", a.ventanita)
             IconoSuelto(Icons.Rounded.Fullscreen, "Pantalla completa", a.imagen)
         }
@@ -558,6 +559,8 @@ private fun TarjetaDeMandos(
             } else {
                 Pastilla(Icons.Rounded.Speed, velocidadComoTexto(e.velocidad), e.panel == "velocidad", a.formato)
             }
+            // Información: aquí abajo, con Audio y Subtítulos, para que esté siempre a la vista
+            Pastilla(Icons.Rounded.Info, "Info", e.panel == "datos", a.datos, destacada = true)
         }
     }
 }
@@ -1059,8 +1062,38 @@ fun PanelFlotante(
             Spacer(Modifier.height(6.dp))
 
             if (e.panel == "datos") {
-                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                // Con el mando: la lista coge el foco y arriba/abajo la van pasando
+                val paso = rememberScrollState()
+                val ambito = androidx.compose.runtime.rememberCoroutineScope()
+                Column(
+                    Modifier.heightIn(max = 320.dp)
+                        .onKeyEvent { k ->
+                            if (k.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onKeyEvent false
+                            when (k.key) {
+                                androidx.compose.ui.input.key.Key.DirectionDown -> {
+                                    if (paso.value >= paso.maxValue) false
+                                    else { ambito.launch { paso.animateScrollTo((paso.value + 160).coerceAtMost(paso.maxValue)) }; true }
+                                }
+                                androidx.compose.ui.input.key.Key.DirectionUp -> {
+                                    if (paso.value <= 0) false
+                                    else { ambito.launch { paso.animateScrollTo((paso.value - 160).coerceAtLeast(0)) }; true }
+                                }
+                                else -> false
+                            }
+                        }
+                        .focusable()
+                        .verticalScroll(paso)
+                ) {
                     e.datos.forEach { (que, valor) ->
+                        if (que.startsWith("§")) {
+                            // Título de apartado
+                            Text(
+                                que.drop(1).uppercase(), color = JfBlue, fontSize = 11.sp,
+                                fontWeight = FontWeight.Black, letterSpacing = 1.2.sp,
+                                modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 3.dp)
+                            )
+                            return@forEach
+                        }
                         Row(
                             Modifier.fillMaxWidth().padding(vertical = 5.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.Top

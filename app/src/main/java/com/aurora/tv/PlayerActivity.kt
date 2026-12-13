@@ -1469,30 +1469,75 @@ class PlayerActivity : ComponentActivity() {
      * Los datos de la reproducción en filas, para el panel flotante. Es lo mismo que decía el
      * cuadro de información, pero legible de un vistazo: a la izquierda qué, a la derecha cuánto.
      */
+    /**
+     * La información de la reproducción, por apartados (los que empiezan por «§» son títulos):
+     * cómo se sirve, vídeo, audio, subtítulos, el archivo, la red, el aparato y lo que sabe el servidor.
+     */
     private fun datosDeLaReproduccion(): List<Pair<String, String>> {
         val p = player ?: return emptyList()
         val v = p.videoFormat
         val a = p.audioFormat
+        val ms = currentSource
         val filas = ArrayList<Pair<String, String>>()
-        if (live) filas += "Contenedor" to Stream.formato(intentos.getOrNull(intento) ?: "")
-        filas += "Vídeo" to Motor.nombreCodec(v)
-        filas += "Imagen" to Motor.resolucion(v)
-        if (Motor.hdr(v).isNotBlank()) filas += "Rango" to Motor.hdr(v)
-        filas += "Descodifica" to Motor.tipoDeDecodificador(decVideo)
-        filas += "Audio" to Motor.nombreCodec(a)
-        filas += "Canales" to Motor.canales(a?.channelCount ?: Format.NO_VALUE)
-        if (Motor.idioma(a).isNotBlank()) filas += "Idioma" to Motor.idioma(a)
-        filas += "Descodifica audio" to Motor.tipoDeDecodificador(decAudio)
-        val buffer = ((p.totalBufferedDuration) / 1000).toInt()
-        filas += "Búfer" to "$buffer s"
-        bandwidth?.bitrateEstimate?.takeIf { it > 0 }?.let {
-            filas += "Velocidad" to "%.1f Mb/s".format(it / 1_000_000.0)
-        }
-        if (perdidos > 0) filas += "Fotogramas perdidos" to "$perdidos"
+
+        filas += "§Reproducción" to ""
+        filas += "Método" to (if (live) "Directa · ${Stream.formato(intentos.getOrNull(intento) ?: "")}" else "Directa (el servidor no convierte nada)")
         if (live) {
             filas += "Cambios de formato" to "$cambiosDeFormato"
             filas += "Reconexiones" to "$reconexiones"
         }
+
+        filas += "§Vídeo" to ""
+        filas += "Códec" to Motor.nombreCodec(v)
+        filas += "Imagen" to Motor.resolucion(v)
+        if (Motor.hdr(v).isNotBlank()) filas += "Rango" to Motor.hdr(v)
+        filas += "Descodifica" to Motor.tipoDeDecodificador(decVideo)
+        if (perdidos > 0) filas += "Fotogramas perdidos" to "$perdidos"
+
+        filas += "§Audio" to ""
+        filas += "Códec" to Motor.nombreCodec(a)
+        filas += "Canales" to Motor.canales(a?.channelCount ?: Format.NO_VALUE)
+        if (Motor.idioma(a).isNotBlank()) filas += "Idioma" to Motor.idioma(a)
+        filas += "Descodifica" to Motor.tipoDeDecodificador(decAudio)
+        filas += "Salida" to when {
+            a == null -> "—"
+            decAudio == null -> "Tal cual al aparato (paso directo)"
+            Motor.audioSeguro(this) -> "Descodificado en AURA (sonido seguro)"
+            else -> "Descodificado"
+        }
+
+        filas += "§Subtítulos" to ""
+        val sub = p.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
+            ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
+        if (sub == null) filas += "Pista" to "Ninguno"
+        else {
+            filas += "Pista" to listOfNotNull(sub.label, Motor.idioma(sub).ifBlank { null }).distinct().joinToString(" · ").ifBlank { "Sin nombre" }
+            filas += "Formato" to (sub.codecs ?: sub.sampleMimeType ?: "—").substringAfterLast('/').uppercase()
+        }
+
+        if (!live && ms != null) {
+            filas += "§Archivo" to ""
+            val nombre = ms.path?.substringAfterLast('/')?.substringAfterLast('\\')?.ifBlank { null } ?: ms.name
+            if (nombre != null) filas += "Nombre" to nombre
+            ms.container?.let { filas += "Contenedor" to it.substringBefore(',').uppercase() }
+            ms.size?.let { filas += "Tamaño" to if (it >= 1_073_741_824L) "%.1f GB".format(it / 1_073_741_824.0) else "%.0f MB".format(it / 1_048_576.0) }
+            ms.bitrate?.takeIf { it > 0 }?.let { filas += "Bitrate" to Motor.bitrate(it) }
+        }
+
+        filas += "§Red" to ""
+        filas += "Búfer" to "${(p.totalBufferedDuration / 1000).toInt()} s"
+        bandwidth?.bitrateEstimate?.takeIf { it > 0 }?.let {
+            filas += "Velocidad" to "%.1f Mb/s".format(it / 1_000_000.0)
+        }
+
+        filas += "§Aparato" to ""
+        filas += "Reproductor" to "Media3 (ExoPlayer) + FFmpeg"
+        filas += "Dispositivo" to "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}"
+        filas += "AURA" to BuildConfig.VERSION_NAME
+
+        filas += "§Servidor" to ""
+        filas += "Último aviso" to JellyfinApi.ultimoInforme
+        filas += "El servidor ve" to vistoPorElServidor
         return filas
     }
 

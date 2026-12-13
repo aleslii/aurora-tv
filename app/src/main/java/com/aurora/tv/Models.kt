@@ -74,7 +74,10 @@ data class MediaSource(
     val audioProfile: String?,
     /** Con qué número conoce el servidor esta reproducción (lo da él al pedir la ficha). */
     val playSessionId: String? = null,
-    val audioIndex: Int? = null
+    val audioIndex: Int? = null,
+    /** Tamaño del archivo en bytes y su nombre, para la información de la reproducción. */
+    val size: Long? = null,
+    val name: String? = null
 ) {
     val resolutionLabel: String
         get() = when {

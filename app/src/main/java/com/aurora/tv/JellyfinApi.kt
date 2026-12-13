@@ -355,7 +355,9 @@ class JellyfinApi(private val prefs: Prefs) {
             audioChannels = audio?.let { if (it.has("Channels")) it.optInt("Channels") else null },
             audioProfile = audio?.optString("Profile", "")?.ifBlank { null },
             playSessionId = j.optString("PlaySessionId", "").ifBlank { null },
-            audioIndex = audio?.let { if (it.has("Index")) it.optInt("Index") else null }
+            audioIndex = audio?.let { if (it.has("Index")) it.optInt("Index") else null },
+            size = j.optLong("Size", 0L).takeIf { it > 0 },
+            name = j.optString("Name", "").ifBlank { null }
         )
     }
 
