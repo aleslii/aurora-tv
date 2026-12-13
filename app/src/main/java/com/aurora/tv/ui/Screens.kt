@@ -1234,6 +1234,7 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
     var fail by remember { mutableStateOf("") }
     var ficha by remember { mutableStateOf(JellyfinApi.Ficha()) }
     var listasAbierto by remember { mutableStateOf(false) }
+    var noSePuede by remember { mutableStateOf(false) }
     var avisoVpn by remember { mutableStateOf(false) }
     val playFocus = remember { FocusRequester() }
     // Un canal sin programa (sin EPG) no lleva «▶» en el nombre y, abierto desde fuera de la
@@ -1343,7 +1344,9 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
                 when {
                     libro -> "Leer"
                     canal -> "Ver el canal"
-                    resume -> "Continuar"
+                    resume -> "Continuar desde " + (porDondeIba / 10_000_000).let { s ->
+                        if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+                    }
                     else -> "Reproducir"
                 },
                 icon = Icons.Rounded.PlayArrow,
@@ -1353,11 +1356,13 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
                         libro -> LectorActivity.abrir(ctx, item.name, item.id, item.container ?: "epub")
                         // Pedir un canal sin VPN: se avisa antes, en grande
                         canal && !Vpn.activa(ctx) -> avisoVpn = true
+                        // Este aparato no puede con el fichero: se explica en el rótulo, no en un texto suelto
+                        check?.ok == false -> noSePuede = true
                         else -> scope.launch { playItem(ctx, api, item.copy(resumeTicks = porDondeIba), false, onProblem, fuente = ms) }
                     }
                 })
             if (resume && !canal) TvButton("Desde el principio", icon = Icons.Rounded.Replay, primary = false,
-                onClick = { scope.launch { playItem(ctx, api, item, true, onProblem) } })
+                onClick = { if (check?.ok == false) noSePuede = true else scope.launch { playItem(ctx, api, item, true, onProblem) } })
             if (!canal) TvButton("Añadir a una lista", icon = Icons.Rounded.PlaylistAdd, primary = false,
                 onClick = { listasAbierto = true })
             // Tráiler: el del servidor se ve en el reproductor de AURA; el de YouTube, en una
@@ -1369,6 +1374,33 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
                     if (local != null) scope.launch { playItem(ctx, api, local, true, onProblem) }
                     else if (remoto != null) com.aurora.tv.TrailerActivity.abre(ctx, remoto)
                 })
+            }
+        }
+        // El rótulo de «imposible en este aparato», a pantalla completa
+        val malo = check
+        if (noSePuede && malo != null && !malo.ok) {
+            val aparato = if (isTv) "Tu tele" else "Este aparato"
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { noSePuede = false },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                RotuloDeAura(
+                    Rotulo(
+                        rojo = true, icono = "nada",
+                        titulo = "Imposible reproducir este vídeo en ${aparato.lowercase()}",
+                        resalta = "Imposible reproducir",
+                        texto = malo.problemas.joinToString(" ") + " AURA lo reproduce tal cual, sin pedir al servidor que lo convierta.",
+                        nodos = listOf(
+                            Triple("El vídeo", listOfNotNull(ms?.resolutionLabel?.ifBlank { null }, ms?.videoCodec?.uppercase()).joinToString(" · ").ifBlank { "Este fichero" },
+                                listOfNotNull(ms?.hdrLabel?.ifBlank { null }, ms?.audioCodec?.uppercase()).joinToString(" · ")),
+                            Triple("AURA", "Lo lee sin problema", "Reproducción directa"),
+                            Triple(aparato, "No es compatible", "con este formato")
+                        ),
+                        principal = "Volver a la ficha", alPrincipal = { noSePuede = false },
+                        codigo = malo.resumen
+                    ),
+                    pideFoco = true
+                )
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -1386,7 +1418,7 @@ fun DetailScreen(api: JellyfinApi, item: Item, onProblem: (String) -> Unit, onBa
                 Spacer(Modifier.height(6.dp))
                 if (c.ok) Chip("✔ Reproducción directa en este aparato", Ok)
                 else {
-                    Chip("✖ Este aparato no puede reproducirlo", Bad)
+                    Chip("✖ Imposible reproducir en este aparato", Bad)
                     c.problemas.forEach { Text("• $it", color = Color(0xFFFFB4AB), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
                 }
             }

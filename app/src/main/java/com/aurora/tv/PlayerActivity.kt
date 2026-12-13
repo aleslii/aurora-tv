@@ -166,6 +166,97 @@ class PlayerActivity : ComponentActivity() {
     /** Un aviso con su botón «Aceptar», dibujado por AURA (no el cuadro gris del sistema). */
     private class Cuadro(val titulo: String, val texto: String, val alAceptar: () -> Unit)
     private val cuadro = androidx.compose.runtime.mutableStateOf<Cuadro?>(null)
+    /** El rótulo de diagnóstico (qué pasa, de quién es el problema y el arreglo si lo hay). */
+    private val rotulo = androidx.compose.runtime.mutableStateOf<com.aurora.tv.ui.Rotulo?>(null)
+    private val botonDelRotulo = androidx.compose.runtime.mutableStateOf(0)
+
+    /** Vuelve a abrir lo mismo por donde iba (tras cambiar un ajuste que lo arregla). */
+    private fun relanza() {
+        val por = if (live) 0L else (player?.currentPosition ?: 0L).coerceAtLeast(0L)
+        startActivity(Intent(intent).putExtra(EXTRA_START, por))
+        finish()
+    }
+
+    /** Convierte un fallo de reproducción en un rótulo que se entiende. */
+    private fun diagnostico(error: PlaybackException): com.aurora.tv.ui.Rotulo {
+        val tele = esTele(this)
+        val aparato = if (tele) "Tu tele" else "Este aparato"
+        val elAparato = if (tele) "tu tele" else "este aparato"
+        val que = if (live) "este canal" else "este vídeo"
+        val f = (error as? androidx.media3.exoplayer.ExoPlaybackException)
+            ?.takeIf { it.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER }?.rendererFormat
+        val codigo = Motor.detalleDelFallo(error) + "\nAURA ${BuildConfig.VERSION_NAME} · ${android.os.Build.MODEL}"
+        val aura = Triple("AURA", "Lo lee sin problema", "Reproducción directa")
+        val volver: () -> Unit = { finish() }
+        val vf = f?.takeIf { it.sampleMimeType?.startsWith("video/") == true } ?: player?.videoFormat
+        val af = f?.takeIf { it.sampleMimeType?.startsWith("audio/") == true } ?: player?.audioFormat
+        val imagen = listOfNotNull(
+            Motor.resolucion(vf).takeIf { it != "—" }?.substringBefore(" ·"),
+            Motor.hdr(vf).ifBlank { null }
+        ).joinToString(" · ")
+        val sonido = (Motor.nombreCodec(af).substringBefore(" · ") + " " +
+            Motor.canales(af?.channelCount ?: Format.NO_VALUE).takeIf { it != "—" }.orEmpty()).trim()
+
+        return when {
+            // ---- el sonido
+            Motor.esDeSonido(error) -> {
+                val cadena = listOf(
+                    Triple(if (live) "El canal" else "El vídeo", sonido.ifBlank { "Sonido" }, imagen),
+                    aura,
+                    Triple(aparato, Motor.sonidoQueAdmite(this), "No ha podido abrir ${sonido.substringBeforeLast(' ').ifBlank { "ese sonido" }}")
+                )
+                if (!Motor.audioSeguro(this)) com.aurora.tv.ui.Rotulo(
+                    false, "audio", "$aparato no admite el sonido de $que", "sonido",
+                    "Lleva $sonido y $elAparato no ha podido abrirlo tal cual. AURA puede descodificarlo ella misma: la imagen no cambia.",
+                    cadena, "Activar sonido seguro y reproducir",
+                    { Motor.ponAudioSeguro(this, true); relanza() }, "Volver", volver, codigo
+                ) else com.aurora.tv.ui.Rotulo(
+                    true, "audio", "Imposible reproducir el sonido de $que", "Imposible reproducir",
+                    "Ni descodificándolo AURA ha salido el sonido por $elAparato. Revisa la salida de sonido del aparato (HDMI, barra o altavoces) o prueba en otro.",
+                    cadena, "Volver", volver, codigo = codigo
+                )
+            }
+            // ---- el vídeo: no hay descodificador o se pasa de lo que puede el aparato
+            error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED -> {
+                val alto = vf?.height?.takeIf { it > 0 } ?: currentSource?.height ?: 0
+                val panel = Motor.altoDelPanel(this)
+                val codec = Motor.nombreCodec(vf).substringBefore(" · ")
+                val pelicula = Triple(if (live) "El canal" else "El vídeo", imagen.ifBlank { codec }, codec)
+                if (panel in 1 until 2000 && alto >= 2000) com.aurora.tv.ui.Rotulo(
+                    true, "video", "$aparato no llega a 4K", "4K",
+                    "${que.replaceFirstChar { it.uppercase() }} está en 4K y el panel de $elAparato es de ${panel}p. AURA lo reproduce tal cual, sin pedir al servidor que lo convierta: aquí no se puede ver. Si hay una versión en 1080p, usa esa.",
+                    listOf(pelicula, aura, Triple(aparato, "Panel de ${panel}p", "No descodifica 4K")),
+                    "Volver", volver, codigo = codigo
+                ) else com.aurora.tv.ui.Rotulo(
+                    true, "nada", "Imposible reproducir $que en $elAparato", "Imposible reproducir",
+                    "El vídeo va en ${listOf(codec, imagen).filter { it.isNotBlank() && it != "—" }.joinToString(" · ").ifBlank { "un formato" }} y $elAparato no tiene descodificador para eso. AURA lo reproduce tal cual, sin pedir al servidor que lo convierta.",
+                    listOf(pelicula, aura, Triple(aparato, "Sin descodificador", "para $codec")),
+                    "Volver", volver, codigo = codigo
+                )
+            }
+            // ---- la red
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> com.aurora.tv.ui.Rotulo(
+                false, "red", "No hay conexión con ${if (live) "el canal" else "el servidor"}", "conexión",
+                "Se ha cortado la conexión y no vuelve. Comprueba el wifi o el cable de $elAparato y vuelve a intentarlo.",
+                emptyList(), "Reintentar", { relanza() }, "Volver", volver, codigo
+            )
+            error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> com.aurora.tv.ui.Rotulo(
+                true, "nada", "El servidor ha rechazado la reproducción", "rechazado",
+                "Puede que este aparato no esté autorizado o que tu cuenta haya caducado. Habla con tu proveedor.",
+                emptyList(), "Volver", volver, codigo = codigo
+            )
+            else -> com.aurora.tv.ui.Rotulo(
+                true, "nada", "No se puede reproducir $que", "No se puede reproducir",
+                mensaje(error).substringBefore("\n"), emptyList(), "Volver", volver, codigo = codigo
+            )
+        }
+    }
+
     private fun cierraCuadro() {
         val c = cuadro.value ?: return
         cuadro.value = null
@@ -311,6 +402,7 @@ class PlayerActivity : ComponentActivity() {
                     }
                     }
                     cuadro.value?.let { c -> CuadroDeAura(c.titulo, c.texto) { cierraCuadro() } }
+                    rotulo.value?.let { r -> com.aurora.tv.ui.RotuloDeAura(r, botonDelRotulo.value) }
                   }
                 }
             }
@@ -414,12 +506,11 @@ class PlayerActivity : ComponentActivity() {
                 }
                 // 0b) Fallo del SONIDO (la tele dice que acepta Dolby/DTS tal cual y luego no lo abre):
                 //     se apunta para este aparato y se vuelve a abrir descodificando AURA el sonido.
-                if (Motor.esDeSonido(error) && !Motor.audioSeguro(this@PlayerActivity)) {
-                    Motor.ponAudioSeguro(this@PlayerActivity, true)
-                    val por = if (live) 0L else p.currentPosition.coerceAtLeast(0L)
-                    android.widget.Toast.makeText(this@PlayerActivity, "Ajustando el sonido a este aparato…", android.widget.Toast.LENGTH_SHORT).show()
-                    startActivity(Intent(intent).putExtra(EXTRA_START, por))
-                    finish()
+                //     Se explica en el rótulo, con el botón que lo arregla.
+                if (Motor.esDeSonido(error)) {
+                    p.playWhenReady = false
+                    botonDelRotulo.value = 0
+                    rotulo.value = diagnostico(error)
                     return
                 }
                 // 1) ¿Se arregla pidiendo el canal de otra forma? (HLS -> TS)
@@ -430,8 +521,9 @@ class PlayerActivity : ComponentActivity() {
                     return
                 }
                 // 3) Ya no hay plan B: se avisa y se para
-                p.stop()
-                cuadro.value = Cuadro("Reproducción detenida", mensaje(error)) { finish() }
+                p.playWhenReady = false
+                botonDelRotulo.value = 0
+                rotulo.value = diagnostico(error)
             }
         })
 
@@ -1605,6 +1697,17 @@ class PlayerActivity : ComponentActivity() {
 
     // ===================================================================== mando
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        // Con el rótulo de diagnóstico: izquierda/derecha eligen botón, OK lo pulsa, Atrás sale
+        rotulo.value?.let { r ->
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP -> botonDelRotulo.value = 0
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN -> if (r.secundario != null) botonDelRotulo.value = 1
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A ->
+                    if (botonDelRotulo.value == 1) r.alSecundario() else r.alPrincipal()
+                KeyEvent.KEYCODE_BACK -> finish()
+            }
+            return true
+        }
         // Con un aviso en pantalla el mando solo sirve para aceptarlo (OK o Atrás)
         if (cuadro.value != null) {
             when (keyCode) {

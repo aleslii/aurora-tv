@@ -304,6 +304,24 @@ object Motor {
             e.rendererFormat?.sampleMimeType?.startsWith("audio/") == true
     }
 
+    /** Qué sonido dice el aparato (por HDMI o su altavoz) que acepta tal cual, sin descodificar. */
+    @Suppress("DEPRECATION")
+    fun sonidoQueAdmite(ctx: Context): String = runCatching {
+        val c = androidx.media3.exoplayer.audio.AudioCapabilities.getCapabilities(ctx)
+        val admite = listOf(
+            C.ENCODING_AC3 to "Dolby Digital", C.ENCODING_E_AC3 to "Dolby Digital+",
+            C.ENCODING_DTS to "DTS", C.ENCODING_DOLBY_TRUEHD to "TrueHD"
+        ).filter { c.supportsEncoding(it.first) }.map { it.second }
+        if (admite.isEmpty()) "Solo sonido sin comprimir" else "Dice admitir " + admite.joinToString(", ")
+    }.getOrDefault("Sonido sin comprimir")
+
+    /** El lado corto del panel en su mejor modo: 2160 en una tele 4K, 1080 en una Full HD. */
+    fun altoDelPanel(ctx: Context): Int = runCatching {
+        @Suppress("DEPRECATION")
+        val d = (ctx.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay
+        d.supportedModes.maxOf { min(it.physicalWidth, it.physicalHeight) }
+    }.getOrDefault(0)
+
     /** Qué falló exactamente, para enseñarlo: «ERROR_… · audio/eac3 · 6 canales». */
     fun detalleDelFallo(error: androidx.media3.common.PlaybackException): String {
         val f = (error as? androidx.media3.exoplayer.ExoPlaybackException)
