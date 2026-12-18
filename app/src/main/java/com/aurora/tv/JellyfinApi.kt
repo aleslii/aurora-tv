@@ -386,6 +386,9 @@ class JellyfinApi(private val prefs: Prefs) {
         return b
     }
 
+    /** Cierra la sesión EN EL SERVIDOR (si no, sigue contando como una pantalla abierta). */
+    suspend fun cierraSesion() = runCatching { call("POST", "/Sessions/Logout", "") }
+
     /** Le dice al servidor qué sabe hacer este aparato (así sale bien en su lista de dispositivos). */
     suspend fun anunciaElAparato() = runCatching {
         call("POST", "/Sessions/Capabilities/Full", JSONObject()

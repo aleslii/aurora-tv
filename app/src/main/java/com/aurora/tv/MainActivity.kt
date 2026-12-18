@@ -131,7 +131,14 @@ fun App() {
                     if (u == null) updateMsg = "Ya tienes la última versión (${BuildConfig.VERSION_NAME})." else update = u
                 }
             },
-            onLogout = { Avisos.para(); prefs.logout(); logged = false })
+            onLogout = {
+                Avisos.para()
+                // Primero se cierra en el servidor, con el testigo todavía guardado; luego aquí
+                val api = JellyfinApi(prefs)
+                Thread { kotlinx.coroutines.runBlocking { api.cierraSesion() }; prefs.logout() }.apply { start(); join(3_000) }
+                prefs.logout()
+                logged = false
+            })
     }
 
     if (vpnDialog) {
