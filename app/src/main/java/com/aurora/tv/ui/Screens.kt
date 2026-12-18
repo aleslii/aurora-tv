@@ -501,6 +501,25 @@ private fun ItemList(api: JellyfinApi, list: List<Item>, onClick: (Item) -> Unit
 fun agrupaCodigo(escrito: String): String =
     escrito.filter { it.isDigit() }.take(9).chunked(3).joinToString(" ")
 
+/**
+ * Enseña las cifras en grupos de tres («123 456 789») SIN cambiar lo escrito: lo guardado son solo
+ * las cifras y los espacios se pintan. Así el cursor se queda siempre donde toca (al final al
+ * escribir), en vez de saltar al principio como pasaba al reescribir el texto con espacios.
+ */
+private object EnGruposDeTres : androidx.compose.ui.text.input.VisualTransformation {
+    override fun filter(text: androidx.compose.ui.text.AnnotatedString): androidx.compose.ui.text.input.TransformedText {
+        val cifras = text.text
+        val visto = cifras.chunked(3).joinToString(" ")
+        val mapa = object : androidx.compose.ui.text.input.OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int =
+                (offset + if (offset > 0) (offset - 1) / 3 else 0).coerceIn(0, visto.length)
+            override fun transformedToOriginal(offset: Int): Int =
+                (offset - offset / 4).coerceIn(0, cifras.length)
+        }
+        return androidx.compose.ui.text.input.TransformedText(androidx.compose.ui.text.AnnotatedString(visto), mapa)
+    }
+}
+
 @Composable
 fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
     var server by remember { mutableStateOf(prefs.server) }
@@ -594,8 +613,9 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
             }
             if (modoCodigo) {
                 OutlinedTextField(
-                    codigo, { escrito -> codigo = agrupaCodigo(escrito) },
+                    codigo, { escrito -> codigo = escrito.filter { it.isDigit() }.take(9) },
                     label = { Text("Código") },
+                    visualTransformation = EnGruposDeTres,
                     placeholder = { Text("123 456 789") },
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
@@ -1729,7 +1749,6 @@ fun SettingsTab(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: ()
         Column(card, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Usuario: ${prefs.userName}", color = JfText, fontWeight = FontWeight.Bold)
             Text("Servidor: ${prefs.server}", color = JfMuted, fontSize = 13.sp)
-            Text("Código de este aparato: ${prefs.deviceCode}", color = JfText, fontWeight = FontWeight.Bold)
             Text("Versión ${BuildConfig.VERSION_NAME}", color = JfMuted, fontSize = 12.sp)
         }
         Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1797,16 +1816,6 @@ fun SettingsTab(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: ()
                 SelectChip("Detectar sola", tvLib.isBlank(), { tvLib = ""; prefs.tvLibraryId = "" })
                 views.forEach { v -> SelectChip(v.name, v.id == tvLib, { tvLib = v.id; prefs.tvLibraryId = v.id }) }
             }
-        }
-        Column(card, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Entrada por código", color = JfText, fontWeight = FontWeight.Bold)
-            Text(
-                if (codigo) "Tu proveedor la tiene activada: se entra solo con el código, el usuario y la contraseña ya no valen."
-                else "Cuando tu proveedor la active, se entrará con un código (o con su QR) en vez de usuario y contraseña.",
-                color = JfMuted, fontSize = 13.sp
-            )
-            CodigoQr(prefs.deviceCode, 128.dp)
-            Text("Este es el código de este aparato: ${prefs.deviceCode}", color = JfText, fontSize = 13.sp)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TvButton("Buscar actualización", primary = false, onClick = onCheckUpdates)

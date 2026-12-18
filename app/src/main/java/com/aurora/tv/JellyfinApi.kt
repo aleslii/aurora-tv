@@ -120,7 +120,7 @@ class JellyfinApi(private val prefs: Prefs) {
                 append("\n• Perfil: «Permitir conexiones remotas a este servidor» desactivado.")
                 append("\n• Acceso: «Permitir el acceso desde todos los dispositivos» desactivado (este aparato es nuevo).")
                 append("\n• El usuario está desactivado o la cuenta ha caducado.")
-                append("\n\nCódigo de este aparato: ${prefs.deviceCode}")
+                append("\n\nIdentificador del aparato (solo para soporte, no sirve para entrar): ${prefs.deviceCode}")
             })
             throw e
         }
