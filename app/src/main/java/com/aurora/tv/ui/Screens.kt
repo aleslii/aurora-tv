@@ -81,6 +81,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -824,16 +825,24 @@ private fun HeroBanner(api: JellyfinApi, items: List<Item>, onOpen: (Item) -> Un
                 // proporción, y el resto se rellena con la misma imagen oscurecida y fundida.
                 val ancho = maxWidth / maxHeight > 1.9f
                 if (ancho) {
-                    AsyncImage(foto, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    Box(Modifier.fillMaxSize().background(Color(0xD9101010)))
-                    Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().aspectRatio(16f / 9f)) {
-                        AsyncImage(foto, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xFF101010), 0.35f to Color(0x66101010), 1f to Color(0x00101010))))
+                    // Tele: la imagen de fondo, oscurecida, solo hace de ambiente; y a la derecha va el
+                    // PÓSTER entero (2:3), que es arte hecho para verse completo: nunca corta cabezas.
+                    AsyncImage(foto, null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
+                    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF2101010), 0.55f to Color(0xB3101010), 1f to Color(0x80101010))))
+                    val poster = api.imageUrl(i.id, i.imageTag, "Primary", 720)
+                    if (poster != null) {
+                        Box(
+                            Modifier.align(Alignment.CenterEnd).padding(end = 44.dp, top = 14.dp, bottom = 14.dp)
+                                .fillMaxHeight().aspectRatio(2f / 3f)
+                                .shadow(18.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))
+                        ) {
+                            AsyncImage(poster, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                        }
                     }
                 } else {
                     AsyncImage(foto, null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
                 }
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x00101010), Color(0x33101010), JfBg))))
+                if (!ancho) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x00101010), Color(0x33101010), JfBg))))
                 if (!ancho) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xCC101010), Color(0x00101010)))))
                 Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 16.dp).fillMaxWidth(if (compact) 0.95f else 0.55f)) {
                     Text("NUEVO", color = JfBlue, fontSize = 12.sp, fontWeight = FontWeight.Black)
@@ -853,7 +862,7 @@ private fun HeroBanner(api: JellyfinApi, items: List<Item>, onOpen: (Item) -> Un
                                 }
                             })
                 }
-                if (items.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (items.size > 1) Row(Modifier.align(if (ancho) Alignment.BottomCenter else Alignment.BottomEnd).padding(if (ancho) 12.dp else 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items.indices.forEach { n ->
                         Box(Modifier.size(if (n == index) 18.dp else 7.dp, 7.dp).clip(RoundedCornerShape(50)).background(if (n == index) JfBlue else Color(0x88FFFFFF)))
                     }
