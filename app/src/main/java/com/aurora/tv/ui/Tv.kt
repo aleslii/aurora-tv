@@ -683,9 +683,10 @@ fun PantallaDeTv(
             // Móvil o tableta en horizontal, al estilo IPTV Smarters: la lista de canales a la
             // izquierda (es lo único que se desliza) y a la derecha el visor FIJO arriba, con el
             // canal y la botonera debajo. Así el visor no encoge ni se va al mover la lista.
+            val anchoLista = (maxWidth * 0.36f).coerceIn(210.dp, 330.dp)
             Row(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
                 if (franjaVisible) {
-                    franja(Modifier.width((maxWidth * 0.36f).coerceIn(210.dp, 330.dp)).fillMaxHeight())
+                    franja(Modifier.width(anchoLista).fillMaxHeight())
                     Spacer(Modifier.width(9.dp))
                 }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
