@@ -817,10 +817,24 @@ private fun HeroBanner(api: JellyfinApi, items: List<Item>, onOpen: (Item) -> Un
             }
     ) {
         Crossfade(targetState = items[index.coerceIn(0, items.lastIndex)], label = "hero") { i ->
-            Box(Modifier.fillMaxSize()) {
-                AsyncImage(api.imageUrl(i.id, i.backdropTag, "Backdrop", 1080), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x00101010), Color(0x66101010), JfBg))))
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xCC101010), Color(0x00101010)))))
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val foto = api.imageUrl(i.id, i.backdropTag, "Backdrop", 1080)
+                // La imagen de fondo es 16:9. Si el hueco es mucho más ancho (la tele), recortarla para
+                // llenarlo corta cabezas y caras: entonces se pone ENTERA a la derecha, con su
+                // proporción, y el resto se rellena con la misma imagen oscurecida y fundida.
+                val ancho = maxWidth / maxHeight > 1.9f
+                if (ancho) {
+                    AsyncImage(foto, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Box(Modifier.fillMaxSize().background(Color(0xD9101010)))
+                    Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().aspectRatio(16f / 9f)) {
+                        AsyncImage(foto, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xFF101010), 0.35f to Color(0x66101010), 1f to Color(0x00101010))))
+                    }
+                } else {
+                    AsyncImage(foto, null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
+                }
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x00101010), Color(0x33101010), JfBg))))
+                if (!ancho) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xCC101010), Color(0x00101010)))))
                 Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 16.dp).fillMaxWidth(if (compact) 0.95f else 0.55f)) {
                     Text("NUEVO", color = JfBlue, fontSize = 12.sp, fontWeight = FontWeight.Black)
                     Text(i.name, color = Color.White, fontSize = if (compact) 24.sp else 34.sp, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = if (compact) 28.sp else 38.sp)
