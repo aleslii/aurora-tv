@@ -1711,6 +1711,7 @@ fun SettingsTab(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: ()
     var subs by remember { mutableStateOf(prefs.subsIdioma) }
     var subsSiempre by remember { mutableStateOf(prefs.subsSiempre) }
     var refuerzo by remember { mutableStateOf(prefs.refuerzoDeSonido) }
+    var refuerzoEstereo by remember { mutableStateOf(prefs.refuerzoEnEstereo) }
     var views by remember { mutableStateOf<List<Item>>(emptyList()) }
     var codigo by remember { mutableStateOf(prefs.entradaPorCodigo) }
     /** El código de ESTE usuario, el mismo en todos sus aparatos. Lo da el plugin. */
@@ -1804,17 +1805,21 @@ fun SettingsTab(prefs: Prefs, api: JellyfinApi, vpn: Boolean, onCheckUpdates: ()
             }
         }
         Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Refuerzo del sonido 5.1", color = JfText, fontWeight = FontWeight.Bold)
+            Text("Refuerzo del sonido", color = JfText, fontWeight = FontWeight.Bold)
             Text(
                 "Las películas con sonido 5.1 suelen oírse más bajas que la tele normal. El refuerzo sube su volumen " +
-                    "con un limitador para que no distorsione. Solo actúa sobre el sonido multicanal; el estéreo no se toca. " +
-                    "Se aplica al empezar la siguiente reproducción.",
+                    "con un limitador para que no distorsione. Si tu tele suena baja con todo (algunas Xiaomi), " +
+                    "enciende también «Reforzar el estéreo». Se aplica al empezar la siguiente reproducción.",
                 color = JfMuted, fontSize = 13.sp
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to "Apagado", 1 to "Suave (+4 dB)", 2 to "Medio (+7 dB)", 3 to "Fuerte (+10 dB)").forEach { (n, nombre) ->
+                listOf(0 to "Apagado", 1 to "Suave (+4 dB)", 2 to "Medio (+7 dB)", 3 to "Fuerte (+10 dB)", 4 to "Máximo (+14 dB)").forEach { (n, nombre) ->
                     SelectChip(nombre, refuerzo == n, { refuerzo = n; prefs.refuerzoDeSonido = n })
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Reforzar también el estéreo (canales y series)", color = JfText, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Switch(checked = refuerzoEstereo, onCheckedChange = { refuerzoEstereo = it; prefs.refuerzoEnEstereo = it })
             }
         }
         Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -236,17 +236,20 @@ object Motor {
      * Refuerzo del sonido 5.1 (Ajustes). El sonido multicanal de las películas va grabado más
      * bajo que la tele normal (deja margen para las explosiones) y, si el aparato lo mezcla a
      * estéreo, aún baja más. Aquí se le sube el volumen con el «LoudnessEnhancer» de Android,
-     * que lleva su propio limitador para no distorsionar. Solo actúa con más de 2 canales.
+     * que lleva su propio limitador para no distorsionar. Solo actúa con más de 2 canales, salvo que
+     * en Ajustes se pida también para el estéreo (teles con el volumen muy bajo).
      */
     fun enganchaRefuerzo(ctx: Context, p: androidx.media3.exoplayer.ExoPlayer) {
-        val nivel = Prefs(ctx).refuerzoDeSonido
+        val prefs = Prefs(ctx)
+        val nivel = prefs.refuerzoDeSonido
         if (nivel <= 0) return
-        val milibelios = when (nivel) { 1 -> 400; 2 -> 700; else -> 1000 }
+        val tambienEstereo = prefs.refuerzoEnEstereo
+        val milibelios = when (nivel) { 1 -> 400; 2 -> 700; 3 -> 1000; else -> 1400 }
         var efecto: android.media.audiofx.LoudnessEnhancer? = null
         fun aplica() {
             runCatching {
                 val canales = p.audioFormat?.channelCount ?: 0
-                if (canales <= 2) { efecto?.enabled = false; return@runCatching }
+                if (canales <= 2 && !tambienEstereo) { efecto?.enabled = false; return@runCatching }
                 val sesion = p.audioSessionId
                 if (sesion == androidx.media3.common.C.AUDIO_SESSION_ID_UNSET) return@runCatching
                 val e = efecto ?: android.media.audiofx.LoudnessEnhancer(sesion).also { efecto = it }

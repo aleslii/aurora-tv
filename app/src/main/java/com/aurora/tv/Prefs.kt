@@ -51,6 +51,11 @@ class Prefs(context: Context) {
         get() = p.getInt("refuerzoDeSonido", 0)
         set(v) = p.edit().putInt("refuerzoDeSonido", v).apply()
 
+    /** El refuerzo de sonido también para el estéreo (teles con el volumen muy bajo, p. ej. Xiaomi). */
+    var refuerzoEnEstereo: Boolean
+        get() = p.getBoolean("refuerzoEnEstereo", false)
+        set(v) = p.edit().putBoolean("refuerzoEnEstereo", v).apply()
+
     /** Poner subtítulos sin que haya que pedirlos. */
     var subsSiempre: Boolean
         get() = p.getBoolean("subsSiempre", false)
