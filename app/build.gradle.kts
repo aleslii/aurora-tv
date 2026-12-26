@@ -45,6 +45,14 @@ android {
         }
     }
 
+    // La universal lleva solo ARM (móviles, teles, Fire TV): las piezas x86/x86_64 solo sirven en
+    // emuladores de PC y engordaban el APK unos 3 MB
+    packaging {
+        jniLibs {
+            excludes += setOf("lib/x86/**", "lib/x86_64/**")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

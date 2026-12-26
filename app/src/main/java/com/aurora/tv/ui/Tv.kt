@@ -65,6 +65,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalContext
@@ -674,6 +677,29 @@ fun PantallaDeTv(
                     visorDeCanal(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
                     barra()
                     if (franjaVisible) franja(Modifier.fillMaxWidth().weight(1f)) else Spacer(Modifier.weight(1f))
+                }
+            }
+        } else if (!tele && especial == null) {
+            // Móvil o tableta en horizontal, al estilo IPTV Smarters: la lista de canales a la
+            // izquierda (es lo único que se desliza) y a la derecha el visor FIJO arriba, con el
+            // canal y la botonera debajo. Así el visor no encoge ni se va al mover la lista.
+            Row(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
+                if (franjaVisible) {
+                    franja(Modifier.width((maxWidth * 0.36f).coerceIn(210.dp, 330.dp)).fillMaxHeight())
+                    Spacer(Modifier.width(9.dp))
+                }
+                BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                    // Sitio para el canal y los botones debajo; el visor se queda con el resto,
+                    // siempre en 16:9 y sin pasarse del ancho
+                    val bajo = if (compacto) 92.dp else 112.dp
+                    val alto = minOf(maxWidth * 9f / 16f, (maxHeight - bajo).coerceAtLeast(90.dp))
+                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        visorDeCanal(Modifier.height(alto).width(alto * 16f / 9f))
+                        Column(
+                            Modifier.fillMaxWidth().weight(1f)
+                                .verticalScroll(rememberScrollState())
+                        ) { barra() }
+                    }
                 }
             }
         } else {
