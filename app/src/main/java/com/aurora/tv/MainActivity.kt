@@ -98,6 +98,14 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Tableta: siempre en horizontal. Móvil: siempre en vertical (en horizontal no cabe:
+        // la barra de arriba y el menú de abajo se comen la pantalla). En la tele no se toca.
+        if (!esTele(this)) {
+            requestedOrientation =
+                if (resources.configuration.smallestScreenWidthDp >= 600)
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
         setContent { AuroraTheme { App() } }
     }
 }
