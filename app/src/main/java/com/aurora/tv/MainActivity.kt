@@ -106,7 +106,15 @@ class MainActivity : ComponentActivity() {
                     android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         }
-        setContent { AuroraTheme { App() } }
+        setContent {
+            // Con la letra del sistema muy grande los botones se cortaban (p. ej. «Ver ficha» del
+            // cartel de Inicio): la letra crece con el ajuste del teléfono, pero como mucho un 15 %
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(d.density, d.fontScale.coerceAtMost(1.15f))
+            ) { AuroraTheme { App() } }
+        }
     }
 }
 

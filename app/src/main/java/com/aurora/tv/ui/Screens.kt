@@ -848,7 +848,7 @@ private fun HeroBanner(api: JellyfinApi, items: List<Item>, onOpen: (Item) -> Un
                     Text("NUEVO", color = JfBlue, fontSize = 12.sp, fontWeight = FontWeight.Black)
                     Text(i.name, color = Color.White, fontSize = if (compact) 24.sp else 34.sp, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = if (compact) 28.sp else 38.sp)
                     val meta = listOfNotNull(i.year?.toString(), i.officialRating, i.communityRating?.let { "★ %.1f".format(it) }, i.genres.firstOrNull()).joinToString("  •  ")
-                    if (meta.isNotBlank()) Text(meta, color = JfText, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                    if (meta.isNotBlank()) Text(meta, color = JfText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                     if (!compact && i.overview.isNotBlank()) Text(i.overview, color = JfText, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                     Spacer(Modifier.height(10.dp))
                     TvButton("Ver ficha", icon = Icons.Rounded.PlayArrow, onClick = { onOpen(i) },
