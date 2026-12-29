@@ -54,7 +54,30 @@ class JellyfinApi(private val prefs: Prefs) {
         return if (token.isNotBlank()) "$base, Token=\"$token\"" else base
     }
 
-    private suspend fun call(method: String, path: String, body: String? = null): String = withContext(Dispatchers.IO) {
+    /**
+     * Al encender la VPN (o al cambiar de wifi a datos) la red tarda unos segundos en quedar lista:
+     * la primera petición fallaba con «no se ha podido conectar» y a los pocos segundos iba bien.
+     * Si la conexión ni siquiera llega al servidor, se reintenta sola dos veces (a los 1,5 y 3 s)
+     * antes de dar el error. Los errores que contesta el servidor (401, 403…) no se repiten.
+     */
+    private suspend fun call(method: String, path: String, body: String? = null): String {
+        var espera = 1500L
+        repeat(2) {
+            try {
+                return llamada(method, path, body)
+            } catch (e: java.io.IOException) {
+                val deRed = e is java.net.UnknownHostException || e is java.net.ConnectException ||
+                    e is java.net.NoRouteToHostException || e is javax.net.ssl.SSLException ||
+                    (e is java.net.SocketTimeoutException && method == "GET")
+                if (!deRed) throw e
+                kotlinx.coroutines.delay(espera)
+                espera *= 2
+            }
+        }
+        return llamada(method, path, body)
+    }
+
+    private suspend fun llamada(method: String, path: String, body: String? = null): String = withContext(Dispatchers.IO) {
         val conn = URL(server + path).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = method
@@ -96,7 +119,21 @@ class JellyfinApi(private val prefs: Prefs) {
 
     // ---------------------------------------------------------------- sesión
     /** Comprueba que la dirección es un servidor Jellyfin. Devuelve su nombre. */
-    suspend fun ping(url: String): String = withContext(Dispatchers.IO) {
+    suspend fun ping(url: String): String {
+        var espera = 1500L
+        repeat(2) {
+            try {
+                return ping1(url)
+            } catch (e: java.io.IOException) {
+                if (e is ApiException) throw e
+                kotlinx.coroutines.delay(espera)
+                espera *= 2
+            }
+        }
+        return ping1(url)
+    }
+
+    private suspend fun ping1(url: String): String = withContext(Dispatchers.IO) {
         val conn = URL(url.trimEnd('/') + "/System/Info/Public").openConnection() as HttpURLConnection
         conn.connectTimeout = 8000
         conn.readTimeout = 8000

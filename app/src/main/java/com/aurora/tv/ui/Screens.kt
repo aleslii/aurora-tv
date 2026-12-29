@@ -83,6 +83,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -529,6 +533,18 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // En la tele, un campo de texto se quedaba con las flechas del mando: no se podía bajar de
+    // «Usuario» a «Contraseña» ni del código a «Entrar». Arriba y abajo saltan siempre al
+    // campo o botón de al lado.
+    val foco = LocalFocusManager.current
+    val conMando = Modifier.onPreviewKeyEvent { ev ->
+        if (ev.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) false
+        else when (ev.key) {
+            androidx.compose.ui.input.key.Key.DirectionDown -> { foco.moveFocus(FocusDirection.Down); true }
+            androidx.compose.ui.input.key.Key.DirectionUp -> { foco.moveFocus(FocusDirection.Up); true }
+            else -> false
+        }
+    }
 
     var codigo by remember { mutableStateOf("") }
     // Modo de entrada: lo manda el plugin. Mientras no conteste, vale lo último que se supo.
@@ -618,8 +634,11 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
                     label = { Text("Código") },
                     visualTransformation = EnGruposDeTres,
                     placeholder = { Text("123 456 789") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    singleLine = true, modifier = Modifier.fillMaxWidth().then(conMando),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (!busy && codigo.isNotBlank()) entrar { api.loginConCodigo(codigo) } else foco.moveFocus(FocusDirection.Down)
+                    })
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -631,9 +650,13 @@ fun LoginScreen(prefs: Prefs, api: JellyfinApi, onDone: () -> Unit) {
                 TvButton(if (busy) "Entrando…" else "Entrar con el código", enabled = !busy && codigo.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(), onClick = { entrar { api.loginConCodigo(codigo) } })
             } else {
-                OutlinedTextField(user, { user = it }, label = { Text("Usuario") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(user, { user = it }, label = { Text("Usuario") }, singleLine = true, modifier = Modifier.fillMaxWidth().then(conMando),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { foco.moveFocus(FocusDirection.Down) }))
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(pass, { pass = it }, label = { Text("Contraseña") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(pass, { pass = it }, label = { Text("Contraseña") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (!busy) entrar { api.login(user.trim(), pass) } }),
+                    modifier = Modifier.fillMaxWidth().then(conMando))
                 Spacer(Modifier.height(18.dp))
                 TvButton(if (busy) "Conectando…" else "Entrar", enabled = !busy, modifier = Modifier.fillMaxWidth(),
                     onClick = { entrar { api.login(user.trim(), pass) } })
