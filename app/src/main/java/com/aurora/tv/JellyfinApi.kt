@@ -55,30 +55,53 @@ class JellyfinApi(private val prefs: Prefs) {
     }
 
     /**
-     * Al encender la VPN (o al cambiar de wifi a datos) la red tarda unos segundos en quedar lista:
-     * la primera petición fallaba con «no se ha podido conectar» y a los pocos segundos iba bien.
-     * Si la conexión ni siquiera llega al servidor, se reintenta sola dos veces (a los 1,5 y 3 s)
-     * antes de dar el error. Los errores que contesta el servidor (401, 403…) no se repiten.
+     * Al encender la VPN (o al cambiar de wifi a datos) la red tarda unos segundos en quedar lista y
+     * el primer intento fallaba con «Unable to resolve host». Además Android recuerda ~10 s que ese
+     * nombre «no existe», así que reintentar enseguida volvía a fallar aunque la red ya estuviera bien.
+     * Ahora: hasta 4 reintentos (1,5 · 3 · 5 · 8 s) y, desde el segundo intento, la conexión se abre
+     * por la red activa (la VPN), que resuelve el nombre de nuevo sin ese recuerdo.
+     * Los errores que contesta el servidor (401, 403…) no se repiten.
      */
     private suspend fun call(method: String, path: String, body: String? = null): String {
-        var espera = 1500L
-        repeat(2) {
+        val esperas = longArrayOf(1500, 3000, 5000, 8000)
+        for (i in 0..esperas.size) {
             try {
-                return llamada(method, path, body)
+                return llamada(method, path, body, porRedActiva = i > 0)
             } catch (e: java.io.IOException) {
-                val deRed = e is java.net.UnknownHostException || e is java.net.ConnectException ||
-                    e is java.net.NoRouteToHostException || e is javax.net.ssl.SSLException ||
-                    (e is java.net.SocketTimeoutException && method == "GET")
-                if (!deRed) throw e
-                kotlinx.coroutines.delay(espera)
-                espera *= 2
+                if (!esDeRed(e, method) || i == esperas.size) throw traduce(e)
+                kotlinx.coroutines.delay(esperas[i])
             }
         }
-        return llamada(method, path, body)
+        error("inalcanzable")
     }
 
-    private suspend fun llamada(method: String, path: String, body: String? = null): String = withContext(Dispatchers.IO) {
-        val conn = URL(server + path).openConnection() as HttpURLConnection
+    private fun esDeRed(e: java.io.IOException, method: String) =
+        e !is ApiException && (e is java.net.UnknownHostException || e is java.net.ConnectException ||
+            e is java.net.NoRouteToHostException || e is javax.net.ssl.SSLException ||
+            (e is java.net.SocketTimeoutException && method == "GET"))
+
+    /** El error de red en castellano, en vez del texto de Android en inglés. */
+    private fun traduce(e: java.io.IOException): java.io.IOException = when (e) {
+        is ApiException -> e
+        is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException ->
+            java.io.IOException("No se puede llegar al servidor. Si acabas de encender la VPN, espera unos segundos y pulsa «Reintentar».", e)
+        is java.net.SocketTimeoutException -> java.io.IOException("El servidor tarda demasiado en contestar. Pulsa «Reintentar».", e)
+        else -> e
+    }
+
+    /** Abre la conexión; con [porRedActiva], por la red que Android tiene activa (la VPN si está puesta). */
+    private fun abre(url: String, porRedActiva: Boolean): HttpURLConnection {
+        if (porRedActiva) {
+            runCatching {
+                val cm = prefs.appContext.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                cm.activeNetwork?.let { return it.openConnection(URL(url)) as HttpURLConnection }
+            }
+        }
+        return URL(url).openConnection() as HttpURLConnection
+    }
+
+    private suspend fun llamada(method: String, path: String, body: String? = null, porRedActiva: Boolean = false): String = withContext(Dispatchers.IO) {
+        val conn = abre(server + path, porRedActiva)
         try {
             conn.requestMethod = method
             conn.connectTimeout = 10000
@@ -120,21 +143,20 @@ class JellyfinApi(private val prefs: Prefs) {
     // ---------------------------------------------------------------- sesión
     /** Comprueba que la dirección es un servidor Jellyfin. Devuelve su nombre. */
     suspend fun ping(url: String): String {
-        var espera = 1500L
-        repeat(2) {
+        val esperas = longArrayOf(1500, 3000, 5000, 8000)
+        for (i in 0..esperas.size) {
             try {
-                return ping1(url)
+                return ping1(url, i > 0)
             } catch (e: java.io.IOException) {
-                if (e is ApiException) throw e
-                kotlinx.coroutines.delay(espera)
-                espera *= 2
+                if (!esDeRed(e, "GET") || i == esperas.size) throw traduce(e)
+                kotlinx.coroutines.delay(esperas[i])
             }
         }
-        return ping1(url)
+        error("inalcanzable")
     }
 
-    private suspend fun ping1(url: String): String = withContext(Dispatchers.IO) {
-        val conn = URL(url.trimEnd('/') + "/System/Info/Public").openConnection() as HttpURLConnection
+    private suspend fun ping1(url: String, porRedActiva: Boolean): String = withContext(Dispatchers.IO) {
+        val conn = abre(url.trimEnd('/') + "/System/Info/Public", porRedActiva)
         conn.connectTimeout = 8000
         conn.readTimeout = 8000
         try {

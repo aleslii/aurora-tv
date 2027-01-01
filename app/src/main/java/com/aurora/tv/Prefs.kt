@@ -5,6 +5,8 @@ import java.util.UUID
 
 /** Ajustes guardados en el aparato (servidor, sesión, identificador del dispositivo, IPTV). */
 class Prefs(context: Context) {
+    /** Para abrir las conexiones por la red activa (VPN recién encendida). */
+    val appContext: Context = context.applicationContext
     private val p = context.getSharedPreferences("aurora", Context.MODE_PRIVATE)
 
     var server: String

@@ -83,6 +83,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.text.KeyboardActions
@@ -693,7 +694,13 @@ private data class HomeData(
 fun HomeTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
     var data by remember { mutableStateOf<HomeData?>(null) }
     var error by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
+    // «Reintentar» a mano y, si falla por la red (VPN recién puesta), un intento solo a los 10 s
+    var intento by remember { mutableStateOf(0) }
+    LaunchedEffect(error) {
+        if (error.isNotBlank() && intento < 3) { kotlinx.coroutines.delay(10_000); error = ""; intento++ }
+    }
+    LaunchedEffect(intento) {
+        error = ""
         try {
             // El Live TV de Jellyfin no se usa: no sale ni en «Mis bibliotecas»
             val todas = api.views().filter { it.collectionType != "livetv" }
@@ -750,7 +757,11 @@ fun HomeTab(api: JellyfinApi, onOpen: (Item) -> Unit) {
     }
     val d = data
     when {
-        error.isNotBlank() -> Message(error, Bad)
+        error.isNotBlank() -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(error, color = Bad, fontSize = 16.sp, lineHeight = 22.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
+            Spacer(Modifier.height(16.dp))
+            TvButton("Reintentar", onClick = { error = ""; intento++ })
+        }
         d == null -> Loading()
         d.views.isEmpty() && d.rows.isEmpty() -> Message("Tu usuario no tiene bibliotecas")
         else -> LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
